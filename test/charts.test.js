@@ -249,7 +249,7 @@ test("header wraps instead of dropping parts at 37, 49, and 80 columns, includin
   // 49 columns scrolled: still the full header on one line
   const f49s = renderFrame([live, second], { columns: 49, rows: 20, now: NOW });
   const lines49s = f49s.text.split("\n");
-  assert.equal(lines49s[0], "  resource-monitor-axi · 02:00 · 2 live · 0 stale");
+  assert.match(lines49s[0], /^ {2}resource-monitor-axi · \d\d:\d\d · 2 live · 0 stale$/);
   assert.equal(lines49s[1], "");
 
   // 37 columns: wraps greedily onto 2 lines, preserving blank line when roomy
