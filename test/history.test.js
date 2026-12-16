@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { applyKey, hydrate, normalizeArgv, refresh } from "../src/cli.js";
-import { HISTORY_MS, addRecord, historyPath, loadHistory, recordOf } from "../src/history.js";
+import { addRecord, HISTORY_MS, historyPath, loadHistory, recordOf } from "../src/history.js";
 import { REMOTE_SCRIPT } from "../src/remote-script.js";
 
 const NOW = 1_800_000_000_000;
@@ -23,13 +23,21 @@ test("history lives in the state directory, one safely named file per host", () 
 });
 
 test("a chart record keeps the raw cpu reading, not the smoothed number", () => {
-  assert.deepEqual(recordOf({ cpuPct: 60, cpuNowPct: 10, memPct: 3, diskPct: 4 }, 5), { t: 5, cpu: 10, mem: 3, disk: 4 });
+  assert.deepEqual(recordOf({ cpuPct: 60, cpuNowPct: 10, memPct: 3, diskPct: 4 }, 5), {
+    t: 5,
+    cpu: 10,
+    mem: 3,
+    disk: 4,
+  });
 });
 
 test("loading trims to 24 hours on disk and survives damaged lines", () => {
   inTemp((dir) => {
     const path = join(dir, "h.jsonl");
-    writeFileSync(path, `${JSON.stringify({ t: NOW - HISTORY_MS - 1, cpu: 1 })}\nnot json\n${JSON.stringify({ t: NOW - 5, cpu: 2 })}\n`);
+    writeFileSync(
+      path,
+      `${JSON.stringify({ t: NOW - HISTORY_MS - 1, cpu: 1 })}\nnot json\n${JSON.stringify({ t: NOW - 5, cpu: 2 })}\n`,
+    );
     assert.deepEqual(loadHistory(path, NOW), [{ t: NOW - 5, cpu: 2 }]);
     assert.equal(readFileSync(path, "utf8"), `${JSON.stringify({ t: NOW - 5, cpu: 2 })}\n`);
   });

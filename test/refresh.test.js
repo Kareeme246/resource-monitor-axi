@@ -24,9 +24,15 @@ class MockStdin extends EventEmitter {
     super();
     this.isTTY = true;
   }
-  setRawMode() {}
-  resume() {}
-  pause() {}
+  setRawMode() {
+    return this;
+  }
+  resume() {
+    return this;
+  }
+  pause() {
+    return this;
+  }
 }
 
 test("r triggers an immediate sample across remotes and local, while R does nothing", async () => {
@@ -322,12 +328,11 @@ try:
     t.daemon = True
     t.start()
 
-    # Wait for initial sample
+    # Wait until the first sample has landed and been drawn, since r is ignored while a sample is in flight
     start = time.time()
-    while time.time() - start < 4:
-        with open(sample_file, 'r') as f:
-            if f.read().strip() == '1':
-                break
+    while time.time() - start < 8:
+        if b'1 live' in b''.join(chunks):
+            break
         time.sleep(0.05)
 
     # Press 'r' to trigger immediate sample without waiting 60s

@@ -59,12 +59,9 @@ export function parseSample(text) {
     load5,
     load15,
     memPct: freePct === undefined ? undefined : round(clampPct(100 - freePct)),
-    memPressure: mac
-      ? macPressure(num(kv.get("pressure")), freePct)
-      : linuxPressure(num(kv.get("psi")), freePct),
+    memPressure: mac ? macPressure(num(kv.get("pressure")), freePct) : linuxPressure(num(kv.get("psi")), freePct),
     swapMB: num((kv.get("swap") ?? "").replace(/M$/, "")),
-    diskPct:
-      diskTotalK && diskFreeK !== undefined ? round(clampPct(100 - (diskFreeK * 100) / diskTotalK)) : undefined,
+    diskPct: diskTotalK && diskFreeK !== undefined ? round(clampPct(100 - (diskFreeK * 100) / diskTotalK)) : undefined,
     diskFreeGB: diskFreeK === undefined ? undefined : round(diskFreeK / 1024 / 1024),
     gpuPct: gpuRaw === undefined ? undefined : round(clampPct(gpuRaw)),
     sims: mac ? num(kv.get("sims")) : undefined,

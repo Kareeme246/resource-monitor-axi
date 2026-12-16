@@ -5,7 +5,7 @@
  * padding rows go before the metrics when the height runs short. A card never
  * shrinks past its metrics: a pane too short to hold them scrolls instead.
  */
-import { THRESHOLDS, loadPerCore, usageLevel, verdict } from "./verdict.js";
+import { loadPerCore, THRESHOLDS, usageLevel, verdict } from "./verdict.js";
 
 export const CARD_WIDTH = 49;
 export const MIN_CARD_WIDTH = 30;
@@ -76,11 +76,9 @@ function sgr(style, depth, theme) {
   return codes.join(";");
 }
 
-export function paint(line, { depth = "none", theme = "dark" }) {
+function paint(line, { depth = "none", theme = "dark" }) {
   return line
-    .map(({ text, style }) =>
-      depth === "none" || !style ? text : `\x1b[${sgr(style, depth, theme)}m${text}\x1b[0m`,
-    )
+    .map(({ text, style }) => (depth === "none" || !style ? text : `\x1b[${sgr(style, depth, theme)}m${text}\x1b[0m`))
     .join("");
 }
 
@@ -90,12 +88,15 @@ export const fit = (text, w) => {
   const chars = [...text];
   return chars.length <= w ? text : `${chars.slice(0, Math.max(0, w - 1)).join("")}…`;
 };
-export const padEnd = (text, w) => text + " ".repeat(Math.max(0, w - width(text)));
+const padEnd = (text, w) => text + " ".repeat(Math.max(0, w - width(text)));
 export const lineWidth = (line) => line.reduce((sum, seg) => sum + width(seg.text), 0);
 
 /** Text as flow units: each word stays whole and keeps its style. */
 export const words = (text, style) =>
-  text.split(/\s+/).filter(Boolean).map((word) => ({ segs: [{ text: word, style }], gap: 1 }));
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => ({ segs: [{ text: word, style }], gap: 1 }));
 
 /**
  * Lay units out left to right, wrapping onto further lines instead of clipping.
@@ -135,7 +136,7 @@ export function flow(units, w, { indent = 0 } = {}) {
 }
 
 /** Quiet-ledger thin bar: fill at half-cell resolution on a dim track. */
-export function thinBar(pct, w, style) {
+function thinBar(pct, w, style) {
   const fill = pct === undefined ? 0 : Math.min(100, Math.max(0, pct));
   let halves = Math.round((fill / 100) * w * 2);
   if (fill > 0 && halves === 0) halves = 1;
@@ -158,7 +159,7 @@ export function coalesce(segs) {
   return out;
 }
 
-export function trimRight(line) {
+function trimRight(line) {
   const out = line.map((s) => ({ ...s }));
   while (out.length) {
     const last = out[out.length - 1];
@@ -204,7 +205,11 @@ function interior(w, content, border) {
 }
 
 export function shortChip(chip) {
-  return (chip ?? "").replace(/^Apple /, "").replace(/\(R\)|\(TM\)/g, "").replace(/\s+/g, " ").trim();
+  return (chip ?? "")
+    .replace(/^Apple /, "")
+    .replace(/\(R\)|\(TM\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** One metric row: label, thin bar, percent, dim detail. */
@@ -222,12 +227,7 @@ function barRow(w, label, pct, { level = 0, text, detail = "", dim = false }) {
     ...thinBar(pct, bar, dim ? "dimmer" : style),
     { text: " " },
     { text: pctText.padStart(tw), style: pct === undefined && text === undefined ? "dim" : style },
-    ...(dw
-      ? [
-          { text: " " },
-          { text: padEnd(fit(detail, dw), dw), style: dim ? "dimmer" : "dim" },
-        ]
-      : []),
+    ...(dw ? [{ text: " " }, { text: padEnd(fit(detail, dw), dw), style: dim ? "dimmer" : "dim" }] : []),
   ];
 }
 
@@ -295,7 +295,13 @@ function metricRows(w, s, dim, t = THRESHOLDS) {
   }
   if (s.xcodebuild !== undefined) {
     rows.push(
-      textRow(w, "builds", s.xcodebuild === 0 ? "no xcodebuild" : `${s.xcodebuild} xcodebuild`, s.xcodebuild ? "warn" : "dim", dim),
+      textRow(
+        w,
+        "builds",
+        s.xcodebuild === 0 ? "no xcodebuild" : `${s.xcodebuild} xcodebuild`,
+        s.xcodebuild ? "warn" : "dim",
+        dim,
+      ),
     );
   }
   return rows;
@@ -305,7 +311,13 @@ function metricRows(w, s, dim, t = THRESHOLDS) {
 function verdictRows(w, v, dim) {
   const detail = v.level === 0 ? "spare capacity" : v.reasons.join(" · ");
   const style = dim ? "dimmer" : HEALTH_BOLD[v.level];
-  const head = { segs: [{ text: "● ", style }, { text: v.label, style }], gap: 0 };
+  const head = {
+    segs: [
+      { text: "● ", style },
+      { text: v.label, style },
+    ],
+    gap: 0,
+  };
   const units = [head, ...words(detail, dim ? "dimmer" : "dim").map((u, i) => (i ? u : { ...u, gap: 2 }))];
   const indent = Math.min(2 + v.label.length + 2, 8);
   return flow(units, w - 2 - 3 - 1, { indent }).map((line) => [{ text: "   " }, ...line]);
@@ -325,7 +337,7 @@ export function ago(ms) {
  * `state` is `{label, sample?, error?, sampledAt?}`; a host with an `error` is
  * stale: its last reading, if any, is drawn dim under the failure.
  */
-export function buildCard(state, w, shape, now) {
+function buildCard(state, w, shape, now) {
   const stale = Boolean(state.error) || !state.sample;
   const s = state.sample;
   const simCeiling = state.simCeiling ?? s?.simCeiling ?? THRESHOLDS.simCeiling;
@@ -403,7 +415,10 @@ function lineCard(state, v, w, now) {
   ];
   const tail = stale && s ? `stale ${ago(now - state.sampledAt)}` : bits.join(" · ");
   // The columns stay aligned; the tail wraps beneath them rather than clip.
-  const units = [{ segs: head, gap: 0 }, ...words(tail, dim ? "dimmer" : "dim").map((u, i) => (i ? u : { ...u, gap: 0 }))];
+  const units = [
+    { segs: head, gap: 0 },
+    ...words(tail, dim ? "dimmer" : "dim").map((u, i) => (i ? u : { ...u, gap: 0 })),
+  ];
   return flow(units, w, { indent: 2 });
 }
 
@@ -427,18 +442,6 @@ function layout(cards, w, columns) {
   return out;
 }
 
-/** The fleet counts, without the zeros when the full list does not fit. */
-export function countsText(levels, stale, room) {
-  const counts = [0, 1, 2].map((lvl) => [levels.filter((x) => x === lvl).length, ["free", "busy", "saturated"][lvl]]);
-  counts.push([stale, "stale"]);
-  const all = counts.map(([n, name]) => `${n} ${name}`).join(" · ");
-  if (width(all) <= room) return all;
-  return counts.filter(([n]) => n > 0).map(([n, name]) => `${n} ${name}`).join(" · ");
-}
-
-/** The first of `choices` that fits, or the last one cut to fit. */
-export const firstFit = (choices, room) => choices.find((c) => width(c) <= room) ?? fit(choices.at(-1), room);
-
 export function formatQueryTime(dateOrMs) {
   const d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -451,7 +454,7 @@ export function formatQueryTime(dateOrMs) {
   return `${hour}:${get("minute")}`;
 }
 
-export function wrapParts(parts, room) {
+function wrapParts(parts, room) {
   const lines = [];
   let current = [];
   let currentLen = 0;
@@ -500,24 +503,13 @@ export function formatHeaderLine(opts) {
   return formatHeaderLines(opts).join("\n");
 }
 
-/** The verdict levels of the hosts that count towards the totals. */
-export function hostLevels(states) {
-  return states
-    .map((st) => {
-      if (!st.sample || st.error) return undefined;
-      const simCeiling = st.simCeiling ?? st.sample.simCeiling ?? THRESHOLDS.simCeiling;
-      return verdict({ ...st.sample, simCeiling }).level;
-    })
-    .filter((l) => l !== undefined);
-}
-
 /**
  * The card view as a pinned header and a scrollable body. Picks the roomiest
  * card shape whose total height fits, down to the tight shape, which is a
  * card's minimum height: below that the body scrolls rather than squash it.
  * One-line cards are only for a pane too narrow for a box.
  */
-export function cardsFrame(states, { columns = 80, rows, intervalS = 15, now = Date.now(), allStates } = {}) {
+export function cardsFrame(states, { columns = 80, rows, now = Date.now(), allStates } = {}) {
   const w = Math.max(MIN_CARD_WIDTH, Math.min(CARD_WIDTH, columns));
   const monitored = allStates ?? states;
   const live = monitored.filter((st) => st.sample && !st.error).length;
@@ -526,9 +518,17 @@ export function cardsFrame(states, { columns = 80, rows, intervalS = 15, now = D
   const lines = formatHeaderLines({ time, live, stale, columns });
   const header = lines.map((l) => [{ text: `  ${l}`, style: "dim" }]);
 
-  const build = (shape) => layout(states.map((st) => buildCard(st, w, shape, now)), w, columns);
+  const build = (shape) =>
+    layout(
+      states.map((st) => buildCard(st, w, shape, now)),
+      w,
+      columns,
+    );
   // The one-row shape is a plain list, so it bypasses the box layout.
-  const lineRows = () => states.flatMap((st) => buildCard(st, Math.max(1, columns - 2), "line", now).map((line) => [{ text: "  " }, ...line]));
+  const lineRows = () =>
+    states.flatMap((st) =>
+      buildCard(st, Math.max(1, columns - 2), "line", now).map((line) => [{ text: "  " }, ...line]),
+    );
 
   let body;
   const shapes = columns < MIN_CARD_WIDTH ? ["line"] : ["full", "tight"];
@@ -553,7 +553,8 @@ export function composeFrame({ header, body }, { rows, scroll = 0, depth = "none
   const maxScroll = Math.max(0, content.length - view);
   const top = Math.min(Math.max(0, scroll), maxScroll);
   // With rows to spare the key still drops to the pane's very last rows.
-  const pad = rows === undefined || maxScroll > 0 || !footer.length ? 0 : Math.max(0, rows - header.length - content.length);
+  const pad =
+    rows === undefined || maxScroll > 0 || !footer.length ? 0 : Math.max(0, rows - header.length - content.length);
   const laid = pad ? [...body, ...Array.from({ length: pad }, () => []), ...footer] : content;
   const lines = [...header, ...laid.slice(top, top + view)];
   const all = rows === undefined ? lines : lines.slice(0, rows);
@@ -561,6 +562,9 @@ export function composeFrame({ header, body }, { rows, scroll = 0, depth = "none
 }
 
 /** Render the card panel for `states`, sized to `columns` x `rows` (rows optional). */
-export function renderPanel(states, { columns = 80, rows, intervalS = 15, now = Date.now(), depth = "none", theme = "dark", scroll = 0, allStates } = {}) {
-  return composeFrame(cardsFrame(states, { columns, rows, intervalS, now, allStates }), { rows, scroll, depth, theme }).text;
+export function renderPanel(
+  states,
+  { columns = 80, rows, now = Date.now(), depth = "none", theme = "dark", scroll = 0, allStates } = {},
+) {
+  return composeFrame(cardsFrame(states, { columns, rows, now, allStates }), { rows, scroll, depth, theme }).text;
 }

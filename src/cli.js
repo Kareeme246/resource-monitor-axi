@@ -1,18 +1,44 @@
 import { readFileSync } from "node:fs";
-import { AxiError, runAxiCli } from "axi-sdk-js";
 import { encode } from "@toon-format/toon";
+import { AxiError, runAxiCli } from "axi-sdk-js";
+import { bestEffort } from "./best-effort.js";
 import { gapMsFor, nextInCycle, renderFrame } from "./charts.js";
-import { DEFAULT_INTERVAL_S, DEFAULT_WINDOW, INTERVALS, MIN_INTERVAL_S, WINDOWS, addHostToConfig, configPath, loadConfig, writeDefaultConfig } from "./config.js";
-import { LOCAL_ID, addRecord, historyPath, loadHistory, recordOf } from "./history.js";
+import {
+  addHostToConfig,
+  configPath,
+  DEFAULT_INTERVAL_S,
+  DEFAULT_WINDOW,
+  INTERVALS,
+  loadConfig,
+  MIN_INTERVAL_S,
+  WINDOWS,
+  writeDefaultConfig,
+} from "./config.js";
+import { addRecord, historyPath, LOCAL_ID, loadHistory, recordOf } from "./history.js";
 import { detectColorDepth, formatHeaderLine, formatQueryTime } from "./render.js";
 import { checkReachability, closeConnections, inspectSshHost, sampleHost, sampleLocal } from "./ssh.js";
 import { THRESHOLDS, verdict } from "./verdict.js";
 
 const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-const DESCRIPTION = "Spare-capacity snapshot and live charts of the ssh hosts in the config file (Mac and Linux, agentless)";
+const DESCRIPTION =
+  "Spare-capacity snapshot and live charts of the ssh hosts in the config file (Mac and Linux, agentless)";
 
 const FIELDS = ["host", "verdict", "simsFree", "reason"];
-const ALL_FIELDS = [...FIELDS.slice(0, 3), "cpuPct", "memPct", "memPressure", "gpuPct", "load1", "load5", "cores", "diskFreeGB", "sims", "simCeiling", "xcodebuild", "reason"];
+const ALL_FIELDS = [
+  ...FIELDS.slice(0, 3),
+  "cpuPct",
+  "memPct",
+  "memPressure",
+  "gpuPct",
+  "load1",
+  "load5",
+  "cores",
+  "diskFreeGB",
+  "sims",
+  "simCeiling",
+  "xcodebuild",
+  "reason",
+];
 
 const HELP = `usage: resource-monitor-axi [--tui] [flags]
 description: ${DESCRIPTION}
@@ -59,7 +85,8 @@ description: Append an ssh host alias to the config file. Checks reachability ov
 config: ${configPath()}
 `;
 
-const usage = (message, ...suggestions) => new AxiError(message, "VALIDATION_ERROR", suggestions.length ? suggestions : ["Run `resource-monitor-axi --help`"]);
+const usage = (message, ...suggestions) =>
+  new AxiError(message, "VALIDATION_ERROR", suggestions.length ? suggestions : ["Run `resource-monitor-axi --help`"]);
 
 const VALUE_FLAGS = ["--interval", "--theme", "--config", "--view", "--fields"];
 const SWITCHES = ["--tui", "--once", "--json", "--full"];
@@ -99,7 +126,8 @@ function parseFields(value) {
   if (value === undefined) return undefined;
   const fields = value.split(",").filter(Boolean);
   const bad = fields.filter((f) => !ALL_FIELDS.includes(f));
-  if (bad.length || !fields.length) throw usage(`--fields does not know ${bad.join(",") || "an empty list"}`, `Choose from ${ALL_FIELDS.join(",")}`);
+  if (bad.length || !fields.length)
+    throw usage(`--fields does not know ${bad.join(",") || "an empty list"}`, `Choose from ${ALL_FIELDS.join(",")}`);
   return fields.includes("host") ? fields : ["host", ...fields];
 }
 
@@ -205,14 +233,21 @@ function snapshotOutput(remotes, local, { json, full, fields }) {
   const header = formatHeaderLine({ time, live: liveCount, stale: staleCount, columns: Infinity });
   const doc = { header, generatedAt };
   if (localRow) {
-    doc.local = localOk ? pick(localRow, columns) : { host: localRow.host, status: localRow.status, error: localRow.error };
+    doc.local = localOk
+      ? pick(localRow, columns)
+      : { host: localRow.host, status: localRow.status, error: localRow.error };
   }
   // The counts below are the remote hosts only; this machine speaks for itself above.
   Object.assign(doc, aggregates(hosts), { hosts: ok.map((h) => pick(h, columns)) });
-  if (down.length) doc.unreachable = down.map((h) => ({ host: h.host, error: h.error, lastReadingAgeS: h.lastReadingAgeS ?? null }));
+  if (down.length)
+    doc.unreachable = down.map((h) => ({ host: h.host, error: h.error, lastReadingAgeS: h.lastReadingAgeS ?? null }));
   if (json) return JSON.stringify(doc, null, 2);
   doc.help = [
-    ...(hosts.length ? [] : [`No remote hosts configured; run \`resource-monitor-axi add <ssh-alias>\` or add ssh aliases to "hosts" in ${configPath()}`]),
+    ...(hosts.length
+      ? []
+      : [
+          `No remote hosts configured; run \`resource-monitor-axi add <ssh-alias>\` or add ssh aliases to "hosts" in ${configPath()}`,
+        ]),
     ...(fields || full ? [] : ["Run `resource-monitor-axi --full` for every metric, or --fields <a,b,c> to pick them"]),
     ...(down.length ? ["Run `ssh <host> true` to check an unreachable host"] : []),
     `Simulator ceiling is per host in ${configPath()} (default ${THRESHOLDS.simCeiling})`,
@@ -231,8 +266,13 @@ export function hydrate(state, intervalS, { now = Date.now(), path = historyPath
   if (reading) state.lastReadingAt = reading.t;
 }
 
+const ESC = "\x1b";
+const KEY_PATTERN = new RegExp(`${ESC}\\[<?[0-9;]*[A-Za-z~]|[\\s\\S]`, "g");
+const MOUSE_PATTERN = new RegExp(`^${ESC}\\[<(\\d+);(\\d+);(\\d+)([Mm])$`);
+const QUIT_KEYS = new Set(["q", "Q", "\x03", "\x04"]);
+
 /** A chunk of terminal input as single keys and whole escape sequences. */
-const splitKeys = (text) => text.match(/\x1b\[<?[0-9;]*[A-Za-z~]|[\s\S]/g) ?? [];
+const splitKeys = (text) => text.match(KEY_PATTERN) ?? [];
 
 const SCROLL_KEYS = {
   j: 1,
@@ -268,7 +308,10 @@ export function applyKey(key, ui, { page = 10, maxScroll = 0, onRefresh = ui?.on
     return true;
   }
   if (key === "w") {
-    ui.windowS = nextInCycle(WINDOWS.map((w) => w.seconds), ui.windowS);
+    ui.windowS = nextInCycle(
+      WINDOWS.map((w) => w.seconds),
+      ui.windowS,
+    );
     return true;
   }
   if (key === "i") {
@@ -277,7 +320,7 @@ export function applyKey(key, ui, { page = 10, maxScroll = 0, onRefresh = ui?.on
   }
   let move = SCROLL_KEYS[key];
   if (move === undefined) {
-    const mouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(key);
+    const mouse = MOUSE_PATTERN.exec(key);
     if (mouse) {
       const [_, btn, , , type] = mouse;
       if (type === "M") {
@@ -289,7 +332,15 @@ export function applyKey(key, ui, { page = 10, maxScroll = 0, onRefresh = ui?.on
   }
   if (move === undefined) return false;
   const next =
-    move === "page" ? ui.scroll + page : move === "-page" ? ui.scroll - page : move === "top" ? 0 : move === "bottom" ? maxScroll : ui.scroll + move;
+    move === "page"
+      ? ui.scroll + page
+      : move === "-page"
+        ? ui.scroll - page
+        : move === "top"
+          ? 0
+          : move === "bottom"
+            ? maxScroll
+            : ui.scroll + move;
   ui.scroll = Math.min(maxScroll, Math.max(0, next));
   return true;
 }
@@ -337,7 +388,9 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
   let stop;
   const stopped = new Promise((resolve) => (stop = resolve));
   let quit = false;
-  stopped.then(() => (quit = true));
+  void stopped.then(() => {
+    quit = true;
+  });
 
   const triggers = [];
   const triggerRefresh = () => {
@@ -349,9 +402,7 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    try {
-      out.write(LEAVE_SCREEN);
-    } catch {}
+    bestEffort(() => out.write(LEAVE_SCREEN));
     out.off("resize", redraw);
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
@@ -374,7 +425,7 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
     stdin.resume?.();
     stdin.on("data", (chunk) => {
       for (const key of splitKeys(chunk.toString())) {
-        if (/^[qQ\x03\x04]$/.test(key)) return stop();
+        if (QUIT_KEYS.has(key)) return stop();
         const page = Math.max(1, (out.rows ?? 24) - 3);
         if (applyKey(key, ui, { page, maxScroll: last.maxScroll, onRefresh: triggerRefresh })) draw();
       }
@@ -390,14 +441,14 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
     triggers.push(() => {
       if (!sampling && wake) wake(true);
     });
-    (async () => {
+    void (async () => {
       while (!quit) {
         sampling = true;
         await refresh(state);
         sampling = false;
         if (quit) break;
         draw();
-        let started = Date.now();
+        const started = Date.now();
         // Rechecked each second, so changing the interval with i applies at once.
         while (!quit && Date.now() - started < ui.intervalS * 1000) {
           const woken = await Promise.race([
@@ -405,7 +456,9 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
             new Promise((resolve) => {
               wake = resolve;
             }),
-            new Promise((resolve) => setTimeout(resolve, Math.min(1000, ui.intervalS * 1000 - (Date.now() - started))).unref()),
+            new Promise((resolve) =>
+              setTimeout(resolve, Math.min(1000, ui.intervalS * 1000 - (Date.now() - started))).unref(),
+            ),
           ]);
           wake = null;
           if (woken === true) break;
@@ -429,11 +482,19 @@ async function run(argv) {
   if (flags._.length) throw usage(`unknown command ${flags._[0]}`);
   if (!flags.tui) {
     const stray = TUI_ONLY.find((name) => flags[name] !== undefined);
-    if (stray) throw usage(`--${stray} needs --tui`, `Run \`resource-monitor-axi --tui --${stray}${stray === "once" ? "" : " <value>"}\``);
+    if (stray)
+      throw usage(
+        `--${stray} needs --tui`,
+        `Run \`resource-monitor-axi --tui --${stray}${stray === "once" ? "" : " <value>"}\``,
+      );
   } else {
-    for (const name of ["json", "full", "fields"]) if (flags[name] !== undefined) throw usage(`--${name} is for the snapshot, not --tui`);
+    for (const name of ["json", "full", "fields"])
+      if (flags[name] !== undefined) throw usage(`--${name} is for the snapshot, not --tui`);
     if (!flags.once && !(process.stdout.isTTY && process.stdin.isTTY)) {
-      throw usage("--tui needs a terminal", "Run `resource-monitor-axi` for a snapshot, or `resource-monitor-axi --tui --once` for one frame");
+      throw usage(
+        "--tui needs a terminal",
+        "Run `resource-monitor-axi` for a snapshot, or `resource-monitor-axi --tui --once` for one frame",
+      );
     }
   }
   const fields = parseFields(flags.fields);
@@ -460,7 +521,15 @@ async function run(argv) {
     await Promise.all(states.map((st) => refresh(st)));
     if (flags.tui) {
       const depth = detectColorDepth(process.env, process.stdout.isTTY);
-      return renderFrame(scope === "local" ? [local] : remotes, { allStates: states, view, windowS, columns: process.stdout.columns || 100, intervalS, depth, theme }).text;
+      return renderFrame(scope === "local" ? [local] : remotes, {
+        allStates: states,
+        view,
+        windowS,
+        columns: process.stdout.columns || 100,
+        intervalS,
+        depth,
+        theme,
+      }).text;
     }
     return snapshotOutput(remotes, local, { json: flags.json, full: flags.full, fields });
   } finally {
@@ -472,7 +541,8 @@ async function run(argv) {
 }
 
 function init(argv) {
-  if (argv.length) throw usage(`init takes no arguments, got ${argv[0]}`, "Set RESOURCE_MONITOR_AXI_CONFIG to choose another path");
+  if (argv.length)
+    throw usage(`init takes no arguments, got ${argv[0]}`, "Set RESOURCE_MONITOR_AXI_CONFIG to choose another path");
   const path = configPath();
   const created = writeDefaultConfig(path);
   return {
@@ -511,10 +581,7 @@ async function add(argv) {
   const alias = positional[0];
   const targetPath = config ?? configPath();
 
-  const [sshInfo, reach] = await Promise.all([
-    inspectSshHost(alias),
-    checkReachability(alias),
-  ]);
+  const [sshInfo, reach] = await Promise.all([inspectSshHost(alias), checkReachability(alias)]);
 
   const result = addHostToConfig(alias, targetPath);
 

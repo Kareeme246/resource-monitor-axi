@@ -3,9 +3,29 @@ import { test } from "node:test";
 import { chartColumns, chartsFrame, renderFrame } from "../src/charts.js";
 
 const NOW = 1_800_000_000_000;
-const sample = { os: "Darwin", chip: "Apple M4 Pro", cores: 14, cpuPct: 62, cpuNowPct: 16, load5: 75, memPct: 33, memPressure: "normal", gpuPct: 20, diskPct: 49, diskFreeGB: 233, sims: 1, xcodebuild: 1 };
+const sample = {
+  os: "Darwin",
+  chip: "Apple M4 Pro",
+  cores: 14,
+  cpuPct: 62,
+  cpuNowPct: 16,
+  load5: 75,
+  memPct: 33,
+  memPressure: "normal",
+  gpuPct: 20,
+  diskPct: 49,
+  diskFreeGB: 233,
+  sims: 1,
+  xcodebuild: 1,
+};
 const series = (count, stepS = 15, end = NOW) =>
-  Array.from({ length: count }, (_, i) => ({ t: end - (count - 1 - i) * stepS * 1000, cpu: 50, mem: 33, gpu: 20, disk: 49 }));
+  Array.from({ length: count }, (_, i) => ({
+    t: end - (count - 1 - i) * stepS * 1000,
+    cpu: 50,
+    mem: 33,
+    gpu: 20,
+    disk: 49,
+  }));
 const live = { label: "build-box", sample, sampledAt: NOW, points: series(240) };
 const opts = { now: NOW, windowMs: 3600_000, n: 45, gapMs: 37_500 };
 const longest = (text) => Math.max(...text.split("\n").map((l) => [...l].length));
@@ -13,7 +33,10 @@ const longest = (text) => Math.max(...text.split("\n").map((l) => [...l].length)
 test("the rightmost column is the latest reading and takes the peak once the slice closes", () => {
   const sliceMs = 80_000;
   const start = Math.floor(NOW / sliceMs) * sliceMs;
-  const points = [{ t: start + 1000, cpu: 90 }, { t: start + 75000, cpu: 12 }];
+  const points = [
+    { t: start + 1000, cpu: 90 },
+    { t: start + 75000, cpu: 12 },
+  ];
   const now = start + 76000;
   assert.equal(chartColumns(points, "cpu", { ...opts, now }).at(-1).v, 12);
   const later = start + sliceMs + 1000;
@@ -23,12 +46,23 @@ test("the rightmost column is the latest reading and takes the peak once the sli
 });
 
 test("before history is blank, a quiet stretch is a gap, and a wait for the next sample is neither", () => {
-  const columns = chartColumns([{ t: NOW - 1000_000, cpu: 40 }, { t: NOW, cpu: 40 }], "cpu", opts);
+  const columns = chartColumns(
+    [
+      { t: NOW - 1000_000, cpu: 40 },
+      { t: NOW, cpu: 40 },
+    ],
+    "cpu",
+    opts,
+  );
   assert.equal(columns[0].kind, "blank");
   assert.equal(columns.at(-5).kind, "gap");
   assert.equal(columns.at(-1).kind, "value");
   const fine = chartColumns(series(60), "cpu", { ...opts, windowMs: 900_000, n: 90 });
-  assert.equal(fine.slice(-50).every((c) => c.kind === "value"), true, "slices finer than the interval have no holes");
+  assert.equal(
+    fine.slice(-50).every((c) => c.kind === "value"),
+    true,
+    "slices finer than the interval have no holes",
+  );
 });
 
 test("a failed attempt starts the dashed baseline at once", () => {
@@ -52,11 +86,18 @@ test("charts are the default frame, in the approved shape, at 1h", () => {
   assert.equal(lines[4], "load 5.4x  sims 1/2  xcodebuild 1");
   assert.match(lines[5], /^╭─ cpu /, "the charts come after the status line, not before it");
   assert.match(lines.at(-1), /^╰─ 1h ─+ peak 49% ─╯$/, "the section ends on its last chart box");
-  assert.equal(lines.some((l) => /^╭─ . build-box/.test(l)), false);
+  assert.equal(
+    lines.some((l) => /^╭─ . build-box/.test(l)),
+    false,
+  );
 });
 
 test("boxes stack, pair up and sit four across at the agreed widths", () => {
-  const across = (columns) => renderFrame([live], { columns, now: NOW }).text.split("\n").find((l) => l.includes("─ cpu ─")).split("╭").length - 1;
+  const across = (columns) =>
+    renderFrame([live], { columns, now: NOW })
+      .text.split("\n")
+      .find((l) => l.includes("─ cpu ─"))
+      .split("╭").length - 1;
   assert.equal(across(65), 1);
   assert.equal(across(66), 2);
   assert.equal(across(98), 2);
@@ -64,7 +105,13 @@ test("boxes stack, pair up and sit four across at the agreed widths", () => {
 });
 
 test("no frame ever overflows, at any size, in either view", () => {
-  const down = { label: "mini", error: "connection timed out", sample, sampledAt: NOW - 120000, points: series(20, 15, NOW - 120000) };
+  const down = {
+    label: "mini",
+    error: "connection timed out",
+    sample,
+    sampledAt: NOW - 120000,
+    points: series(20, 15, NOW - 120000),
+  };
   const never = { label: "ghost", error: "host not found" };
   for (const view of ["charts", "cards"]) {
     for (let columns = 20; columns <= 200; columns += 3) {
@@ -86,10 +133,23 @@ test("detail text wraps and is never cut off, at every width and in both views",
       const text = renderFrame([host], { view, columns, now: NOW }).text;
       const flat = text.replace(/[│\n]/g, " ").replace(/\s+/g, " ");
       for (const reason of reasons) assert.equal(flat.includes(reason), true, `${view} at ${columns}: ${reason}`);
-      assert.equal(/…\s*│/.test(text.split("\n").filter((l) => !l.includes("disk")).join("\n")), false, `${view} at ${columns} clips`);
+      assert.equal(
+        /…\s*│/.test(
+          text
+            .split("\n")
+            .filter((l) => !l.includes("disk"))
+            .join("\n"),
+        ),
+        false,
+        `${view} at ${columns} clips`,
+      );
     }
   }
-  const down = { label: "h", error: "a very long reason that certainly cannot fit in one short line of a box", points: [] };
+  const down = {
+    label: "h",
+    error: "a very long reason that certainly cannot fit in one short line of a box",
+    points: [],
+  };
   const flat = renderFrame([down], { columns: 30, now: NOW }).text.replace(/[│\n]/g, " ").replace(/\s+/g, " ");
   assert.match(flat, /a very long reason that certainly cannot fit in one short line of a box/);
 });
@@ -114,13 +174,25 @@ test("a chart box keeps its rows however short the pane is, and the body scrolls
   for (const rows of [8, 12, 19, 26, 40]) {
     const lines = frame(rows).text.split("\n");
     assert.equal(lines.length <= rows, true, `rows ${rows}`);
-    assert.match(lines.find((l) => l.startsWith("╭─ cpu")), /─ cpu ─+ 62% ─╮/, `the first box keeps its title at rows ${rows}`);
+    assert.match(
+      lines.find((l) => l.startsWith("╭─ cpu")),
+      /─ cpu ─+ 62% ─╮/,
+      `the first box keeps its title at rows ${rows}`,
+    );
   }
   assert.equal(frame(15).maxScroll > 0, true, "a pane shorter than the body scrolls");
   assert.equal(frame(40).maxScroll, 0, "a roomy pane does not");
-  assert.match(frame(15).text, /^● busy {2}cpu 62%$/m, "the status line is above the charts, so it reads without scrolling");
+  assert.match(
+    frame(15).text,
+    /^● busy {2}cpu 62%$/m,
+    "the status line is above the charts, so it reads without scrolling",
+  );
   assert.match(frame(15).text, /^load 5\.4x/m);
-  assert.match(frame(15, 9999).text, /╰─ 1h ─+ peak \d+% ─╯/, "the bottom of a scrolled pane still lands on a box edge");
+  assert.match(
+    frame(15, 9999).text,
+    /╰─ 1h ─+ peak \d+% ─╯/,
+    "the bottom of a scrolled pane still lands on a box edge",
+  );
   // Only a pane too narrow for a box falls back to the cards view.
   assert.equal(chartsFrame([live], { columns: 29, now: NOW }), null);
   assert.notEqual(chartsFrame([live], { columns: 30, now: NOW }), null);
@@ -131,12 +203,18 @@ test("a short pane scrolls instead of hiding hosts, and the header stays pinned"
   const top = renderFrame([live, second], { columns: 60, rows: 20, now: NOW });
   assert.equal(top.maxScroll > 0, true);
   assert.equal(top.text.includes("mini"), false);
-  assert.match(top.text.split("\n")[0], /^ {2}resource-monitor-axi · \d\d:\d\d · 2 live · 0 stale$/, "the header keeps its counts and no scroll count");
+  assert.match(
+    top.text.split("\n")[0],
+    /^ {2}resource-monitor-axi · \d\d:\d\d · 2 live · 0 stale$/,
+    "the header keeps its counts and no scroll count",
+  );
   const bottom = renderFrame([live, second], { columns: 60, rows: 20, now: NOW, scroll: 9999 });
   assert.equal(bottom.scroll, top.maxScroll);
   assert.equal(bottom.text.split("\n")[0], top.text.split("\n")[0], "the header does not change as the body scrolls");
   // The second host is a scroll away rather than hidden: its section is in the body.
-  const body = chartsFrame([live, second], { columns: 60, rows: 20, now: NOW }).body.map((line) => line.map((seg) => seg.text).join(""));
+  const body = chartsFrame([live, second], { columns: 60, rows: 20, now: NOW }).body.map((line) =>
+    line.map((seg) => seg.text).join(""),
+  );
   const at = body.findIndex((line) => line.includes("mini"));
   assert.equal(at > 0, true);
   assert.match(renderFrame([live, second], { columns: 60, rows: 20, now: NOW, scroll: at }).text, /mini/);
@@ -207,13 +285,25 @@ test("header wraps instead of dropping parts at 37, 49, and 80 columns, includin
   assert.match(fLocal.text.split("\n")[0], /^ {2}resource-monitor-axi · \d\d:\d\d$/);
   assert.match(fLocal.text.split("\n")[1], /^ {2}2 live · 0 stale$/);
 
-  const fServers = renderFrame([second], { columns: 37, rows: 31, now: NOW, toggle: "local", allStates: [live, second] });
+  const fServers = renderFrame([second], {
+    columns: 37,
+    rows: 31,
+    now: NOW,
+    toggle: "local",
+    allStates: [live, second],
+  });
   assert.match(fServers.text.split("\n")[0], /^ {2}resource-monitor-axi · \d\d:\d\d$/);
   assert.match(fServers.text.split("\n")[1], /^ {2}2 live · 0 stale$/);
 });
 
 test("an unreachable host is dim with reason and age, keeps its chart and leaves the totals", () => {
-  const down = { label: "build-box", error: "connection timed out", sample, sampledAt: NOW - 400000, points: [...series(100, 15, NOW - 400000), { t: NOW - 385000, down: 1 }, { t: NOW - 15000, down: 1 }] };
+  const down = {
+    label: "build-box",
+    error: "connection timed out",
+    sample,
+    sampledAt: NOW - 400000,
+    points: [...series(100, 15, NOW - 400000), { t: NOW - 385000, down: 1 }, { t: NOW - 15000, down: 1 }],
+  };
   const out = renderFrame([down], { columns: 50, now: NOW }).text;
   assert.match(out, /^○ build-box · stale 7m$/m);
   assert.match(out, /● connection timed out/);
@@ -231,22 +321,40 @@ test("a restarted panel shows history before the first reading and names the tim
   assert.match(out, /^○ build-box · stale 3m$/m);
   assert.match(out, /waiting for first reading/);
   assert.match(out, /panel off for 3m/);
-  assert.match(renderFrame([state], { columns: 100, now: NOW }).text, /─ off 3m ─╯/, "narrow boxes keep a shorter label");
+  assert.match(
+    renderFrame([state], { columns: 100, now: NOW }).text,
+    /─ off 3m ─╯/,
+    "narrow boxes keep a shorter label",
+  );
   assert.match(out, /╭─ cpu ─+ 50% ─╮/);
 });
 
 test("a metric the host cannot read has no box", () => {
   const { gpuPct: _gpuPct, ...noGpu } = sample;
-  const out = renderFrame([{ label: "linux", sample: noGpu, points: [{ t: NOW, cpu: 4 }] }], { columns: 50, now: NOW }).text;
+  const out = renderFrame([{ label: "linux", sample: noGpu, points: [{ t: NOW, cpu: 4 }] }], {
+    columns: 50,
+    now: NOW,
+  }).text;
   assert.equal(out.includes("gpu"), false);
   assert.match(out, /disk/);
 });
 
 test("a key of every shortcut stays on the bottom rows, naming what w and i change to next", () => {
-  const frame = renderFrame([live], { columns: 120, rows: 40, now: NOW, keys: true, intervalS: 15, windowS: 3600, toggle: "local" });
+  const frame = renderFrame([live], {
+    columns: 120,
+    rows: 40,
+    now: NOW,
+    keys: true,
+    intervalS: 15,
+    windowS: 3600,
+    toggle: "local",
+  });
   const lines = frame.text.split("\n");
   assert.equal(lines.length, 40);
-  assert.match(lines.at(-1), /v local {2}c cards {2}w window 1h → 6h {2}i every 15s → 30s {2}r refresh {2}j k scroll {2}space page {2}g G top\/end {2}q quit/);
+  assert.match(
+    lines.at(-1),
+    /v local {2}c cards {2}w window 1h → 6h {2}i every 15s → 30s {2}r refresh {2}j k scroll {2}space page {2}g G top\/end {2}q quit/,
+  );
   const narrow = renderFrame([live], { columns: 36, rows: 40, now: NOW, keys: true }).text.split("\n");
   assert.equal(narrow.length, 40);
   assert.equal(longest(narrow.join("\n")) <= 36, true);
@@ -263,7 +371,11 @@ test("a key of every shortcut stays on the bottom rows, naming what w and i chan
   assert.equal(short.text.includes("q quit"), false, "a short pane starts on the data, not the key");
   assert.equal(short.maxScroll > 0, true, "and the key is a scroll away");
   assert.match(renderFrame([live], { columns: 50, rows: 9, now: NOW, keys: true, scroll: 9999 }).text, /q quit/);
-  assert.equal(renderFrame([live], { columns: 50, now: NOW }).text.includes("q quit"), false, "no key without a live panel");
+  assert.equal(
+    renderFrame([live], { columns: 50, now: NOW }).text.includes("q quit"),
+    false,
+    "no key without a live panel",
+  );
 });
 
 test("the key of shortcuts never takes rows from the panels", () => {

@@ -3,7 +3,12 @@
   "version": "0.1.0",
   "description": "Live charts of how hard remote Mac and Linux hosts are working, agentless over ssh",
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "lint": "biome ci --error-on-warnings .",
+    "format": "biome check --write .",
+    "knip": "knip",
+    "guardrails": "node scripts/guardrails.mjs",
+    "verify": "scripts/verify.sh"
   },
   "keywords": [],
   "author": "Kareeme246",
@@ -31,5 +36,10 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "knip": "6.56.0",
+    "typescript": "6.0.3"
   }
 }

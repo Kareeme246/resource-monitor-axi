@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { verdict } from "../src/verdict.js";
 
-const idle = { cores: 14, cpuPct: 5, load1: 1, load5: 3, memPct: 15, memPressure: "normal", gpuPct: 0, diskFreeGB: 259, sims: 0, xcodebuild: 0 };
+const idle = {
+  cores: 14,
+  cpuPct: 5,
+  load1: 1,
+  load5: 3,
+  memPct: 15,
+  memPressure: "normal",
+  gpuPct: 0,
+  diskFreeGB: 259,
+  sims: 0,
+  xcodebuild: 0,
+};
 
 test("an idle Mac is free with room for both simulators", () => {
   const v = verdict(idle);
@@ -19,7 +30,14 @@ test("the verdict follows cpu and gpu", () => {
 });
 
 test("simulators, builds, load, memory and disk do not move it", () => {
-  for (const change of [{ sims: 2 }, { xcodebuild: 3 }, { load5: 100 }, { memPressure: "critical" }, { memPct: 95 }, { diskFreeGB: 5 }]) {
+  for (const change of [
+    { sims: 2 },
+    { xcodebuild: 3 },
+    { load5: 100 },
+    { memPressure: "critical" },
+    { memPct: 95 },
+    { diskFreeGB: 5 },
+  ]) {
     assert.equal(verdict({ ...idle, ...change }).label, "free", JSON.stringify(change));
   }
 });

@@ -8,12 +8,13 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { bestEffort } from "./best-effort.js";
 
 export const HISTORY_MS = 24 * 3600 * 1000;
 /** Files and memory are trimmed once this much has expired, not on every sample. */
 const TRIM_SLACK_MS = 3600 * 1000;
 
-export function historyDir(env = process.env) {
+function historyDir(env = process.env) {
   return join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "resource-monitor-axi");
 }
 
@@ -67,16 +68,15 @@ export function loadHistory(path, now = Date.now()) {
   }
   records.sort((a, b) => a.t - b.t);
   if (dropped) {
-    try {
-      writeAll(path, records);
-    } catch {}
+    bestEffort(() => writeAll(path, records));
   }
   return records;
 }
 
 /** Add one record to memory and disk, trimming both once enough has expired. */
 export function addRecord(state, rec) {
-  const points = (state.points ??= []);
+  state.points ??= [];
+  const points = state.points;
   points.push(rec);
   const expired = points[0].t < rec.t - HISTORY_MS - TRIM_SLACK_MS;
   if (expired) {
@@ -84,11 +84,12 @@ export function addRecord(state, rec) {
     state.points = points.filter((p) => p.t >= cutoff);
   }
   if (!state.historyPath) return;
-  try {
-    if (expired) writeAll(state.historyPath, state.points);
+  const path = state.historyPath;
+  bestEffort(() => {
+    if (expired) writeAll(path, state.points);
     else {
-      mkdirSync(dirname(state.historyPath), { recursive: true });
-      appendFileSync(state.historyPath, `${JSON.stringify(rec)}\n`);
+      mkdirSync(dirname(path), { recursive: true });
+      appendFileSync(path, `${JSON.stringify(rec)}\n`);
     }
-  } catch {}
+  });
 }

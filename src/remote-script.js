@@ -7,7 +7,7 @@
  * The whole body sits in one brace group with stdin on /dev/null, so no tool
  * inside can swallow the rest of the script from the ssh stream.
  */
-export const REMOTE_SCRIPT = String.raw`{
+export const REMOTE_SCRIPT = `{
 os=$(uname -s)
 echo "os=$os"
 echo "host=$(hostname 2>/dev/null)"

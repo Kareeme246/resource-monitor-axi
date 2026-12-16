@@ -7,8 +7,25 @@
  * draws the latest reading, and takes the slice's peak only when it closes.
  */
 import { INTERVALS, WINDOWS } from "./config.js";
-import { CARD_WIDTH, HEALTH, HEALTH_BOLD, MIN_CARD_WIDTH, ago, cardsFrame, composeFrame, countsText, firstFit, fit, flow, formatHeaderLine, formatHeaderLines, formatQueryTime, hostLevels, lineWidth, coalesce, shortChip, width, words } from "./render.js";
-import { THRESHOLDS, loadPerCore, usageLevel, verdict } from "./verdict.js";
+import {
+  ago,
+  CARD_WIDTH,
+  cardsFrame,
+  coalesce,
+  composeFrame,
+  fit,
+  flow,
+  formatHeaderLines,
+  formatQueryTime,
+  HEALTH,
+  HEALTH_BOLD,
+  lineWidth,
+  MIN_CARD_WIDTH,
+  shortChip,
+  width,
+  words,
+} from "./render.js";
+import { loadPerCore, THRESHOLDS, usageLevel, verdict } from "./verdict.js";
 
 /** Below this width boxes stack; from it they pair up; from the next they sit four across. */
 const TWO_ACROSS = 66;
@@ -22,7 +39,8 @@ const MIN_GAP_MS = 30_000;
 
 export const gapMsFor = (intervalS) => Math.max(MIN_GAP_MS, intervalS * 2500);
 
-const diskLevel = (free) => (free === undefined ? 0 : free < THRESHOLDS.diskFreeGB.saturated ? 2 : free < THRESHOLDS.diskFreeGB.busy ? 1 : 0);
+const diskLevel = (free) =>
+  free === undefined ? 0 : free < THRESHOLDS.diskFreeGB.saturated ? 2 : free < THRESHOLDS.diskFreeGB.busy ? 1 : 0;
 
 const METRICS = [
   { key: "cpu", label: "cpu", field: "cpuPct", level: (v) => usageLevel(v, THRESHOLDS.cpu) },
@@ -93,7 +111,7 @@ export function chartColumns(points, key, { now, windowMs, n, gapMs }) {
 }
 
 /** The highest reading inside the window, or undefined. */
-export function windowPeak(points, key, now, windowMs) {
+function windowPeak(points, key, now, windowMs) {
   let peak;
   for (let i = points.length - 1; i >= 0 && points[i].t >= now - windowMs; i--) {
     const v = points[i][key];
@@ -151,7 +169,8 @@ function titleChoices(metric, value, sample) {
   if (value === undefined) return ["?"];
   const pct = `${Math.round(value)}%`;
   if (metric.key === "mem" && sample?.memPressure) return [`${pct} ${sample.memPressure}`, pct];
-  if (metric.key === "disk" && sample?.diskFreeGB !== undefined) return [`${pct} · ${sample.diskFreeGB}G free`, `${sample.diskFreeGB}G free`, pct];
+  if (metric.key === "disk" && sample?.diskFreeGB !== undefined)
+    return [`${pct} · ${sample.diskFreeGB}G free`, `${sample.diskFreeGB}G free`, pct];
   return [pct];
 }
 
@@ -170,15 +189,22 @@ function chartBox(state, metric, w, rows, { now, windowS, label, intervalS, labe
   if (metric.key === "mem") valueLevel = Math.max(valueLevel, { warn: 1, critical: 2 }[state.sample?.memPressure] ?? 0);
   const name = { text: ` ${metric.label} `, style: dim ? "dimmer" : "label" };
   const room = w - 5 - width(name.text);
-  const choice = titleChoices(metric, value, state.sample).find((c) => width(c) + 2 <= room) ?? titleChoices(metric, value, state.sample).at(-1);
+  const choice =
+    titleChoices(metric, value, state.sample).find((c) => width(c) + 2 <= room) ??
+    titleChoices(metric, value, state.sample).at(-1);
   const right = { text: ` ${fit(choice, Math.max(1, room - 2))} `, style: dim ? "dimmer" : HEALTH[valueLevel] };
   const lines = [edge(w, ["╭─", "─╮"], name, right, border)];
   const columns = chartColumns(points, metric.key, { now, windowMs, n: w - 4, gapMs: gapMsFor(intervalS) });
   for (let row = rows - 1; row >= 0; row--) lines.push(rimmed(w, chartRow(columns, row, rows, { dim, level }), border));
   if (labels) {
     const peak = windowPeak(points, metric.key, now, windowMs);
-    const offFor = state.panelOff && now - state.panelOff.to < windowMs ? ago(state.panelOff.to - state.panelOff.from) : undefined;
-    const choices = offFor ? [`panel off for ${offFor}`, `off ${offFor}`] : peak === undefined ? [] : [`peak ${Math.round(peak)}%`];
+    const offFor =
+      state.panelOff && now - state.panelOff.to < windowMs ? ago(state.panelOff.to - state.panelOff.from) : undefined;
+    const choices = offFor
+      ? [`panel off for ${offFor}`, `off ${offFor}`]
+      : peak === undefined
+        ? []
+        : [`peak ${Math.round(peak)}%`];
     const edgeStyle = dim ? "dimmer" : "border";
     const leftEdge = { text: ` ${label} `, style: edgeStyle };
     const text = choices.find((c) => width(c) + 2 + width(leftEdge.text) + 5 <= w);
@@ -195,7 +221,14 @@ const statNumber = (n) => (n < 10 ? n.toFixed(1) : `${Math.round(n)}`);
 /** The summary row's numbers as flow units: load per core, simulators, xcodebuild. */
 function statUnits(s, simCeiling) {
   const units = [];
-  const stat = (label, text, style) => units.push({ segs: [{ text: `${label} `, style: "label" }, { text, style }], gap: 2 });
+  const stat = (label, text, style) =>
+    units.push({
+      segs: [
+        { text: `${label} `, style: "label" },
+        { text, style },
+      ],
+      gap: 2,
+    });
   const perCore = loadPerCore(s);
   if (perCore !== undefined) {
     const lvl = perCore >= THRESHOLDS.load.saturated ? 2 : perCore >= THRESHOLDS.load.busy ? 1 : 0;
@@ -205,7 +238,8 @@ function statUnits(s, simCeiling) {
     const lvl = s.sims >= simCeiling ? 2 : s.sims > 0 ? 1 : 0;
     stat("sims", `${s.sims}/${simCeiling}`, HEALTH[lvl]);
   }
-  if (s.xcodebuild !== undefined) stat("xcodebuild", s.xcodebuild ? `${s.xcodebuild}` : "idle", s.xcodebuild ? "warn" : "dim");
+  if (s.xcodebuild !== undefined)
+    stat("xcodebuild", s.xcodebuild ? `${s.xcodebuild}` : "idle", s.xcodebuild ? "warn" : "dim");
   return units;
 }
 
@@ -218,7 +252,9 @@ function hostFacts(state, now) {
   if (stale) {
     const status = known ? `stale ${ago(now - lastAt)}` : state.error ? "unreachable" : "waiting";
     const reason = state.error ?? "waiting for first reading";
-    const detail = known ? `last reading ${ago(now - lastAt)} ago${state.error ? ", excluded from totals" : ""}` : "no reading yet";
+    const detail = known
+      ? `last reading ${ago(now - lastAt)} ago${state.error ? ", excluded from totals" : ""}`
+      : "no reading yet";
     return { stale, status, reason, detail, reasonStyle: state.error ? "crit" : "dim" };
   }
   const simCeiling = state.simCeiling ?? s.simCeiling ?? THRESHOLDS.simCeiling;
@@ -240,7 +276,11 @@ function hostHeader(state, w, now) {
   const tail = (parts) => parts.map((part) => ` · ${part}`).join("");
   const parts = facts.find((p) => width(state.label) + width(tail(p)) <= room) ?? [];
   const rest = tail(parts);
-  return [{ text: dot, style }, { text: fit(state.label, room - width(rest)), style }, ...(rest ? [{ text: rest, style: "dim" }] : [])];
+  return [
+    { text: dot, style },
+    { text: fit(state.label, room - width(rest)), style },
+    ...(rest ? [{ text: rest, style: "dim" }] : []),
+  ];
 }
 
 /** Two spaces before the first word, as between the verdict and its reasons. */
@@ -261,7 +301,16 @@ function hostDetails(state, w, now) {
     second = words(f.detail, "dimmer");
   } else {
     const level = HEALTH_BOLD[f.v.level];
-    first = [{ segs: [{ text: "● ", style: level }, { text: f.v.label, style: level }], gap: 0 }, ...spaced(words(f.why, "dim"))];
+    first = [
+      {
+        segs: [
+          { text: "● ", style: level },
+          { text: f.v.label, style: level },
+        ],
+        gap: 0,
+      },
+      ...spaced(words(f.why, "dim")),
+    ];
     second = f.stats;
   }
   if (!second.length) return flow(first, w, { indent });
@@ -287,7 +336,9 @@ function sideBySide(boxes) {
 }
 
 const metricsOf = (state) =>
-  METRICS.filter((m) => state.sample?.[m.field] !== undefined || (state.points ?? []).some((p) => p[m.key] !== undefined));
+  METRICS.filter(
+    (m) => state.sample?.[m.field] !== undefined || (state.points ?? []).some((p) => p[m.key] !== undefined),
+  );
 
 function chartHeader(states, { columns, now, allStates }) {
   const monitored = allStates ?? states;
@@ -306,7 +357,10 @@ function chartHeader(states, { columns, now, allStates }) {
  * never squashed below that and a host is never hidden. Returns null only when
  * the pane is too narrow for a box, which is when the card view's shapes take over.
  */
-export function chartsFrame(states, { columns = 80, rows, intervalS = 15, windowS = 3600, now = Date.now(), allStates } = {}) {
+export function chartsFrame(
+  states,
+  { columns = 80, rows, intervalS = 15, windowS = 3600, now = Date.now(), allStates } = {},
+) {
   if (columns < MIN_CARD_WIDTH) return null;
   const perRow = columns < TWO_ACROSS ? 1 : columns < FOUR_ACROSS ? 2 : 4;
   const w = perRow === 1 ? Math.min(CARD_WIDTH, columns) : Math.floor((columns - (perRow - 1)) / perRow);
@@ -340,7 +394,8 @@ export function chartsFrame(states, { columns = 80, rows, intervalS = 15, window
   const roomy = heightsFor(CHART_ROWS);
   const least = heightsFor(MIN_CHART_ROWS);
   const fits = (heights) =>
-    rows === undefined || header.length + Math.max(0, ...states.map((state) => buildHost(state, heights).length)) <= rows;
+    rows === undefined ||
+    header.length + Math.max(0, ...states.map((state) => buildHost(state, heights).length)) <= rows;
   const heights = fits(roomy) ? roomy : least;
 
   const body = [];
@@ -357,7 +412,10 @@ export const nextInCycle = (cycle, current) => cycle.find((value) => value > cur
 /** The key of every shortcut, showing what `w` and `i` would change to next. */
 function keyFooter(view, { columns, intervalS, windowS, toggle }) {
   const labelOf = (seconds) => WINDOWS.find((x) => x.seconds === seconds)?.label ?? `${seconds}s`;
-  const nextWindow = nextInCycle(WINDOWS.map((x) => x.seconds), windowS);
+  const nextWindow = nextInCycle(
+    WINDOWS.map((x) => x.seconds),
+    windowS,
+  );
   const nextInterval = nextInCycle(INTERVALS, intervalS);
   const keys = [
     ...(toggle ? [["v", toggle]] : []),
@@ -370,7 +428,13 @@ function keyFooter(view, { columns, intervalS, windowS, toggle }) {
     ["g G", "top/end"],
     ["q", "quit"],
   ];
-  const units = keys.map(([key, what]) => ({ segs: [{ text: key, style: "label" }, { text: ` ${what}`, style: "dimmer" }], gap: 2 }));
+  const units = keys.map(([key, what]) => ({
+    segs: [
+      { text: key, style: "label" },
+      { text: ` ${what}`, style: "dimmer" },
+    ],
+    gap: 2,
+  }));
   return flow(units, Math.max(1, columns - 2)).map((line) => [{ text: "  " }, ...line]);
 }
 
@@ -382,7 +446,23 @@ function keyFooter(view, { columns, intervalS, windowS, toggle }) {
  * The key takes no rows of its own: a short pane scrolls down to it.
  * @returns {{text: string, maxScroll: number, scroll: number}}
  */
-export function renderFrame(states, { view = "charts", columns = 80, rows, intervalS = 15, windowS = 3600, now = Date.now(), depth = "none", theme = "dark", scroll = 0, keys = false, toggle, allStates } = {}) {
+export function renderFrame(
+  states,
+  {
+    view = "charts",
+    columns = 80,
+    rows,
+    intervalS = 15,
+    windowS = 3600,
+    now = Date.now(),
+    depth = "none",
+    theme = "dark",
+    scroll = 0,
+    keys = false,
+    toggle,
+    allStates,
+  } = {},
+) {
   const footer = keys ? keyFooter(view, { columns, intervalS, windowS, toggle }) : [];
   const charts = view === "charts" ? chartsFrame(states, { columns, rows, intervalS, windowS, now, allStates }) : null;
   const frame = charts ?? cardsFrame(states, { columns, rows, intervalS, now, allStates });
