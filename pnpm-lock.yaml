@@ -179,6 +179,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
       knip:
         specifier: 6.56.0
         version: 6.56.0
@@ -513,6 +516,9 @@ packages:
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
 
+  '@types/node@22.20.8':
+    resolution: {integrity: sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==}
+
   axi-sdk-js@0.1.13:
     resolution: {integrity: sha512-Ygh8qUN5kdwQ3ASw+BNzCKYpy5QYi18vfcEpqEOQOSrcyh6i4wChrPMtvVW0/3Sqho3xPH3CuFkP0QUma5oxxA==}
     engines: {node: '>=20'}
@@ -590,6 +596,9 @@ packages:
   unbash@6.0.6:
     resolution: {integrity: sha512-1PnNuUgmJofwJNBuwpzV2EbopxyF+Y2lx25oQQ/PnVHGXLrWKUOQKrZXK7es5eg1vPjprbpu7NBDSegtfryHdw==}
     engines: {node: '>=14'}
+
+  undici-types@6.21.0:
+    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
   walk-up-path@4.0.0:
     resolution: {integrity: sha512-3hu+tD8YzSLGuFYtPRb48vdhKMi0KQV5sn+uWr8+7dMEq/2G/dtLrdDinkLjqq5TIbIBjYJ4Ax/n3YiaW7QM8A==}
@@ -802,6 +811,10 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
+  '@types/node@22.20.8':
+    dependencies:
+      undici-types: 6.21.0
+
   axi-sdk-js@0.1.13:
     dependencies:
       '@toon-format/toon': 2.3.1
@@ -914,6 +927,8 @@ snapshots:
   typescript@6.0.3: {}
 
   unbash@6.0.6: {}
+
+  undici-types@6.21.0: {}
 
   walk-up-path@4.0.0: {}
 

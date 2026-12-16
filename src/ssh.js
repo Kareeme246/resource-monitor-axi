@@ -1,8 +1,11 @@
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { messageOf } from "./errors.js";
 import { parseSample } from "./parse.js";
 import { REMOTE_SCRIPT } from "./remote-script.js";
+
+/** @import { Sample, SshOptions } from "./types.js" */
 
 /** Short on purpose: unix socket paths top out near 104 bytes. */
 const CONTROL_DIR = `/tmp/resource-monitor-axi-${process.getuid?.() ?? "u"}`;
@@ -14,7 +17,12 @@ const HARD_TIMEOUT_MS = 15_000;
  */
 const controlPath = () => join(CONTROL_DIR, `%C-${process.pid}`);
 
+/**
+ * @param {string} host
+ * @param {SshOptions} options
+ */
 function sshArgs(host, { reuse = true, sshConfig = process.env.RESOURCE_MONITOR_AXI_SSH_CONFIG } = {}) {
+  /** @type {string[]} */
   const args = [];
   if (sshConfig) args.push("-F", sshConfig);
   args.push(
@@ -38,7 +46,11 @@ function sshArgs(host, { reuse = true, sshConfig = process.env.RESOURCE_MONITOR_
   return args;
 }
 
-/** Ask each reused master to exit, so a quit panel leaves no ssh behind. */
+/**
+ * Ask each reused master to exit, so a quit panel leaves no ssh behind.
+ * @param {string[]} hosts
+ * @param {SshOptions} options
+ */
 export async function closeConnections(hosts, options = {}) {
   const config = options.sshConfig ?? process.env.RESOURCE_MONITOR_AXI_SSH_CONFIG;
   await Promise.all(
@@ -58,26 +70,43 @@ export async function closeConnections(hosts, options = {}) {
  * One sample. A connection that drops without saying why, as when a reused
  * master dies mid-sample, gets one fresh try, so a blip never reads as a host
  * going away. A reason ssh does give is final: retrying would only add its wait.
+ * @param {string} host
+ * @param {SshOptions} options
+ * @returns {Promise<Sample>}
  */
 export async function sampleHost(host, options = {}) {
   try {
     return await sampleOnce(host, options);
   } catch (error) {
-    if (error.message !== CONNECTION_LOST) throw error;
+    if (messageOf(error) !== CONNECTION_LOST) throw error;
     return sampleOnce(host, options);
   }
 }
 
-/** One ssh round trip; resolves to a sample or rejects with a short reason. */
+/**
+ * One ssh round trip; resolves to a sample or rejects with a short reason.
+ * @param {string} host
+ * @param {SshOptions} options
+ */
 function sampleOnce(host, options) {
   return runScript("ssh", sshArgs(host, options), options);
 }
 
-/** This machine, through the same script and parser as any host, with no ssh. */
+/**
+ * This machine, through the same script and parser as any host, with no ssh.
+ * @param {string} _host
+ * @param {SshOptions} options
+ */
 export function sampleLocal(_host, options = {}) {
   return runScript("sh", ["-s"], options);
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {SshOptions} options
+ * @returns {Promise<Sample>}
+ */
 function runScript(command, args, options) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
@@ -91,7 +120,7 @@ function runScript(command, args, options) {
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("error", (error) => {
       clearTimeout(timer);
-      reject(new Error(error.code === "ENOENT" ? `${command} not found` : error.message));
+      reject(new Error(notFound(error) ? `${command} not found` : error.message));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -109,7 +138,14 @@ function runScript(command, args, options) {
 
 const CONNECTION_LOST = "connection lost";
 
-/** Boil ssh's stderr down to one line a card can show. */
+/** @param {Error} error */
+const notFound = (error) => "code" in error && error.code === "ENOENT";
+
+/**
+ * Boil ssh's stderr down to one line a card can show.
+ * @param {string} stderr
+ * @param {number | null} code
+ */
 function shortReason(stderr, code) {
   const line = stderr
     .split("\n")
@@ -134,9 +170,15 @@ function shortReason(stderr, code) {
   return line.replace(/^ssh: /, "").slice(0, 60);
 }
 
-/** Check ssh configuration for an alias using ssh -G to inspect resolved hostname, user and port. */
+/**
+ * Check ssh configuration for an alias using ssh -G to inspect resolved hostname, user and port.
+ * @param {string} host
+ * @param {SshOptions} options
+ * @returns {Promise<{ host: string, hostname: string, user?: string | null, port?: number, error?: string }>}
+ */
 export function inspectSshHost(host, options = {}) {
   const sshConfig = options.sshConfig ?? process.env.RESOURCE_MONITOR_AXI_SSH_CONFIG;
+  /** @type {string[]} */
   const args = [];
   if (sshConfig) args.push("-F", sshConfig);
   args.push("-G", host);
@@ -152,7 +194,7 @@ export function inspectSshHost(host, options = {}) {
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ host, hostname: host, error: error.code === "ENOENT" ? "ssh not found" : error.message });
+      resolve({ host, hostname: host, error: notFound(error) ? "ssh not found" : error.message });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -160,10 +202,14 @@ export function inspectSshHost(host, options = {}) {
         resolve({ host, hostname: host, error: shortReason(stderr, code) });
         return;
       }
+      /** @type {Record<string, string>} */
       const parsed = {};
       for (const line of stdout.split("\n")) {
         const match = line.match(/^(\S+)\s+(.*)$/);
-        if (match) parsed[match[1].toLowerCase()] = match[2];
+        if (match) {
+          const [, key = "", value = ""] = match;
+          parsed[key.toLowerCase()] = value;
+        }
       }
       resolve({
         host,
@@ -175,10 +221,16 @@ export function inspectSshHost(host, options = {}) {
   });
 }
 
-/** Test if an ssh host alias is reachable. */
+/**
+ * Test if an ssh host alias is reachable.
+ * @param {string} host
+ * @param {SshOptions} options
+ * @returns {Promise<{ reachable: boolean, error?: string }>}
+ */
 export function checkReachability(host, options = {}) {
   const sshConfig = options.sshConfig ?? process.env.RESOURCE_MONITOR_AXI_SSH_CONFIG;
   const timeoutS = options.connectTimeoutS ?? CONNECT_TIMEOUT_S;
+  /** @type {string[]} */
   const args = [];
   if (sshConfig) args.push("-F", sshConfig);
   args.push("-o", "BatchMode=yes", "-o", `ConnectTimeout=${timeoutS}`, "-o", "LogLevel=ERROR", host, "true");
@@ -195,7 +247,7 @@ export function checkReachability(host, options = {}) {
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ reachable: false, error: error.code === "ENOENT" ? "ssh not found" : error.message });
+      resolve({ reachable: false, error: notFound(error) ? "ssh not found" : error.message });
     });
     child.on("close", (code) => {
       clearTimeout(timer);

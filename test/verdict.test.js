@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { verdict } from "../src/verdict.js";
 
+/** @import { Sample } from "../src/types.js" */
+
+/** @type {Sample} */
 const idle = {
+  os: "Darwin",
   cores: 14,
   cpuPct: 5,
   load1: 1,
@@ -30,14 +34,16 @@ test("the verdict follows cpu and gpu", () => {
 });
 
 test("simulators, builds, load, memory and disk do not move it", () => {
-  for (const change of [
+  /** @type {Partial<Sample>[]} */
+  const changes = [
     { sims: 2 },
     { xcodebuild: 3 },
     { load5: 100 },
     { memPressure: "critical" },
     { memPct: 95 },
     { diskFreeGB: 5 },
-  ]) {
+  ];
+  for (const change of changes) {
     assert.equal(verdict({ ...idle, ...change }).label, "free", JSON.stringify(change));
   }
 });

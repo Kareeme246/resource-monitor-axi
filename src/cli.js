@@ -8,16 +8,23 @@ import {
   configPath,
   DEFAULT_INTERVAL_S,
   DEFAULT_WINDOW,
+  DEFAULT_WINDOW_S,
   INTERVALS,
   loadConfig,
   MIN_INTERVAL_S,
   WINDOWS,
   writeDefaultConfig,
 } from "./config.js";
+import { messageOf } from "./errors.js";
 import { addRecord, historyPath, LOCAL_ID, loadHistory, recordOf } from "./history.js";
 import { detectColorDepth, formatHeaderLine, formatQueryTime } from "./render.js";
 import { checkReachability, closeConnections, inspectSshHost, sampleHost, sampleLocal } from "./ssh.js";
 import { THRESHOLDS, verdict } from "./verdict.js";
+
+/**
+ * @import { Depth, Flags, HostConfig, HostState, HostView, LocalConfig, Option, PanelIn, PanelOut } from "./types.js"
+ * @import { Sampler, SnapshotRow, Switch, Theme, Ui, View } from "./types.js"
+ */
 
 const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const DESCRIPTION =
@@ -85,28 +92,43 @@ description: Append an ssh host alias to the config file. Checks reachability ov
 config: ${configPath()}
 `;
 
+/**
+ * @param {string} message
+ * @param {string[]} suggestions
+ */
 const usage = (message, ...suggestions) =>
   new AxiError(message, "VALIDATION_ERROR", suggestions.length ? suggestions : ["Run `resource-monitor-axi --help`"]);
 
 const VALUE_FLAGS = ["--interval", "--theme", "--config", "--view", "--fields"];
 const SWITCHES = ["--tui", "--once", "--json", "--full"];
-/** These only mean something to the panel, so without --tui they fail loud. */
+/**
+ * These only mean something to the panel, so without --tui they fail loud.
+ * @type {("once" | "view" | "interval" | "theme")[]}
+ */
 const TUI_ONLY = ["once", "view", "interval", "theme"];
+/** @type {("json" | "full" | "fields")[]} */
+const SNAPSHOT_ONLY = ["json", "full", "fields"];
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
+  /** @type {Flags} */
   const flags = { _: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (SWITCHES.includes(arg)) flags[arg.slice(2)] = true;
+  for (let i = 0, arg = argv[i]; arg !== undefined; arg = argv[++i]) {
+    if (SWITCHES.includes(arg)) flags[/** @type {Switch} */ (arg.slice(2))] = true;
     else if (VALUE_FLAGS.includes(arg)) {
-      flags[arg.slice(2)] = argv[++i];
-      if (flags[arg.slice(2)] === undefined) throw usage(`${arg} needs a value`);
+      const value = argv[++i];
+      if (value === undefined) throw usage(`${arg} needs a value`);
+      flags[/** @type {Option} */ (arg.slice(2))] = value;
     } else if (arg.startsWith("-")) throw usage(`unknown flag ${arg}`);
     else flags._.push(arg);
   }
   return flags;
 }
 
+/**
+ * @param {string | undefined} value
+ * @param {number} fallback
+ */
 function parseInterval(value, fallback) {
   if (value === undefined) return fallback;
   const m = /^(\d+(?:\.\d+)?)(s|m)?$/.exec(String(value));
@@ -116,12 +138,17 @@ function parseInterval(value, fallback) {
   return seconds;
 }
 
+/**
+ * @param {string | undefined} value
+ * @returns {Theme}
+ */
 function parseTheme(value) {
   if (value === undefined || value === "dark") return "dark";
   if (value === "light") return value;
   throw usage(`--theme wants light or dark, got ${value}`);
 }
 
+/** @param {string | undefined} value */
 function parseFields(value) {
   if (value === undefined) return undefined;
   const fields = value.split(",").filter(Boolean);
@@ -131,19 +158,31 @@ function parseFields(value) {
   return fields.includes("host") ? fields : ["host", ...fields];
 }
 
+/**
+ * @param {string | undefined} value
+ * @returns {View}
+ */
 function parseView(value) {
   if (value === undefined) return "charts";
   if (value === "charts" || value === "cards") return value;
   throw usage(`--view wants charts or cards, got ${value}`);
 }
 
+/**
+ * @param {HostConfig} host
+ * @returns {HostState}
+ */
 const initialState = ({ host, label, simCeiling }) => ({
   host,
   label,
   simCeiling: simCeiling ?? THRESHOLDS.simCeiling,
 });
 
-/** This machine as one more host: same charts, history and verdict, sampled without ssh. */
+/**
+ * This machine as one more host: same charts, history and verdict, sampled without ssh.
+ * @param {LocalConfig} local
+ * @returns {HostState}
+ */
 const localState = ({ name, simCeiling }) => ({
   host: LOCAL_ID,
   local: true,
@@ -155,29 +194,39 @@ const localState = ({ name, simCeiling }) => ({
 /** CPU is smoothed over the last few readings: one 1s window swings 20% to 90% on this kind of work. */
 const CPU_WINDOW = 3;
 
-/** One sample attempt; failure keeps the previous reading as the stale body. */
+/**
+ * One sample attempt; failure keeps the previous reading as the stale body.
+ * @param {HostState} state
+ * @param {Sampler} sample
+ */
 export async function refresh(state, sample = state.local ? sampleLocal : sampleHost) {
   try {
     const run = state.sampleFn ?? sample;
     const next = await run(state.host);
     if (next.cpuPct !== undefined) {
-      state.cpuHistory = [...(state.cpuHistory ?? []), next.cpuPct].slice(-CPU_WINDOW);
+      const history = [...(state.cpuHistory ?? []), next.cpuPct].slice(-CPU_WINDOW);
+      state.cpuHistory = history;
       next.cpuNowPct = next.cpuPct;
-      next.cpuPct = Math.round(state.cpuHistory.reduce((a, b) => a + b, 0) / state.cpuHistory.length);
+      next.cpuPct = Math.round(history.reduce((a, b) => a + b, 0) / history.length);
     }
     state.sample = next;
     state.sampledAt = Date.now();
     delete state.error;
     addRecord(state, recordOf(next, state.sampledAt));
   } catch (error) {
-    state.error = error.message;
+    state.error = messageOf(error);
     state.failedAt = Date.now();
     addRecord(state, { t: state.failedAt, down: 1 });
   }
 }
 
+/**
+ * @param {(HostView & { name?: string })[]} states
+ * @returns {SnapshotRow[]}
+ */
 export function snapshotData(states, now = Date.now()) {
   const hosts = states.map((st) => {
+    /** @type {SnapshotRow} */
     const row = { host: st.name ?? st.label, status: st.error ? "unreachable" : st.sample ? "ok" : "waiting" };
     if (st.sample && !st.error) {
       const simCeiling = st.simCeiling ?? st.sample.simCeiling ?? THRESHOLDS.simCeiling;
@@ -208,16 +257,32 @@ export function snapshotData(states, now = Date.now()) {
   return hosts;
 }
 
-/** Counts an agent would otherwise have to work out from the rows. */
+/**
+ * Counts an agent would otherwise have to work out from the rows.
+ * @param {SnapshotRow[]} hosts
+ */
 function aggregates(hosts) {
   const ok = hosts.filter((h) => h.status === "ok");
+  /** @param {string} name */
   const count = (name) => ok.filter((h) => h.verdict === name).length;
   const summary = `${count("free")} free, ${count("busy")} busy, ${count("saturated")} saturated, ${hosts.length - ok.length} unreachable`;
   return { count: hosts.length, summary, simsFree: ok.reduce((sum, h) => sum + (h.simsFree ?? 0), 0) };
 }
 
-const pick = (row, fields) => Object.fromEntries(fields.map((f) => [f, row[f] ?? null]));
+/**
+ * @param {SnapshotRow} row
+ * @param {string[]} fields
+ */
+const pick = (row, fields) => {
+  const values = new Map(Object.entries(row));
+  return Object.fromEntries(fields.map((f) => [f, values.get(f) ?? null]));
+};
 
+/**
+ * @param {HostState[]} remotes
+ * @param {HostState | null} local
+ * @param {{ json: boolean | undefined, full: boolean | undefined, fields: string[] | undefined }} options
+ */
 function snapshotOutput(remotes, local, { json, full, fields }) {
   const hosts = snapshotData(remotes);
   const ok = hosts.filter((h) => h.status === "ok");
@@ -231,6 +296,7 @@ function snapshotOutput(remotes, local, { json, full, fields }) {
   const generatedAt = new Date().toISOString();
   const time = formatQueryTime(generatedAt);
   const header = formatHeaderLine({ time, live: liveCount, stale: staleCount, columns: Infinity });
+  /** @type {Record<string, unknown>} */
   const doc = { header, generatedAt };
   if (localRow) {
     doc.local = localOk
@@ -255,7 +321,12 @@ function snapshotOutput(remotes, local, { json, full, fields }) {
   return encode(doc);
 }
 
-/** Open a host's local history. Time since its last record was time the panel was off. */
+/**
+ * Open a host's local history. Time since its last record was time the panel was off.
+ * @param {HostState} state
+ * @param {number} intervalS
+ * @param {{ now?: number, path?: string }} options
+ */
 export function hydrate(state, intervalS, { now = Date.now(), path = historyPath(state.host) } = {}) {
   state.historyPath = path;
   state.points = loadHistory(path, now);
@@ -271,9 +342,13 @@ const KEY_PATTERN = new RegExp(`${ESC}\\[<?[0-9;]*[A-Za-z~]|[\\s\\S]`, "g");
 const MOUSE_PATTERN = new RegExp(`^${ESC}\\[<(\\d+);(\\d+);(\\d+)([Mm])$`);
 const QUIT_KEYS = new Set(["q", "Q", "\x03", "\x04"]);
 
-/** A chunk of terminal input as single keys and whole escape sequences. */
+/**
+ * A chunk of terminal input as single keys and whole escape sequences.
+ * @param {string} text
+ */
 const splitKeys = (text) => text.match(KEY_PATTERN) ?? [];
 
+/** @type {Record<string, number | "page" | "-page" | "top" | "bottom">} */
 const SCROLL_KEYS = {
   j: 1,
   "\x1b[B": 1,
@@ -290,8 +365,13 @@ const SCROLL_KEYS = {
   wheelup: -1,
 };
 
-/** Apply one key to the view state. Returns true when it should repaint. */
-export function applyKey(key, ui, { page = 10, maxScroll = 0, onRefresh = ui?.onRefresh } = {}) {
+/**
+ * Apply one key to the view state. Returns true when it should repaint.
+ * @param {string} key
+ * @param {Ui} ui
+ * @param {{ page?: number, maxScroll?: number, onRefresh?: (() => void) | undefined }} options
+ */
+export function applyKey(key, ui, { page = 10, maxScroll = 0, onRefresh = ui.onRefresh } = {}) {
   if (key === "r") {
     onRefresh?.();
     return false;
@@ -351,12 +431,17 @@ const ENTER_SCREEN = `\x1b[?1049h\x1b[?25l${MOUSE_ON}`;
 const LEAVE_SCREEN = `\x1b[?25h\x1b[?1049l${MOUSE_OFF}`;
 const CLEAR = "\x1b[H\x1b[2J";
 
-export async function panel(remotes, local, { theme, depth, ui, stdout = process.stdout, stdin = process.stdin } = {}) {
+/**
+ * @param {HostState[]} remotes
+ * @param {HostState | null} local
+ * @param {{ theme: Theme, depth: Depth, ui: Ui, stdout?: PanelOut, stdin?: PanelIn }} options
+ */
+export async function panel(remotes, local, { theme, depth, ui, stdout = process.stdout, stdin = process.stdin }) {
   const states = [...remotes, ...(local ? [local] : [])];
   const out = stdout;
-  let last = { maxScroll: 0 };
+  let last = { maxScroll: 0, scroll: 0, text: "" };
   const frame = () =>
-    renderFrame(ui.scope === "local" ? [local] : remotes, {
+    renderFrame(ui.scope === "local" && local ? [local] : remotes, {
       allStates: states,
       toggle: ui.canToggle ? (ui.scope === "local" ? "servers" : "local") : undefined,
       view: ui.view,
@@ -385,13 +470,18 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
     draw();
   };
 
-  let stop;
-  const stopped = new Promise((resolve) => (stop = resolve));
+  /** @type {() => void} */
+  let stop = () => undefined;
+  /** @type {Promise<void>} */
+  const stopped = new Promise((resolve) => {
+    stop = () => resolve();
+  });
   let quit = false;
   void stopped.then(() => {
     quit = true;
   });
 
+  /** @type {(() => void)[]} */
   const triggers = [];
   const triggerRefresh = () => {
     for (const trigger of triggers) trigger();
@@ -436,6 +526,7 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
   // Each host owns its cadence: sample, repaint, then wait out the rest of the
   // interval, so a slow host never delays the others and none is polled early.
   for (const state of states) {
+    /** @type {((woken: boolean) => void) | null} */
     let wake = null;
     let sampling = false;
     triggers.push(() => {
@@ -476,7 +567,10 @@ export async function panel(remotes, local, { theme, depth, ui, stdout = process
   }
 }
 
-/** Take one snapshot, or draw the panel when --tui asks for it. */
+/**
+ * Take one snapshot, or draw the panel when --tui asks for it.
+ * @param {string[]} argv
+ */
 async function run(argv) {
   const flags = parseArgs(argv);
   if (flags._.length) throw usage(`unknown command ${flags._[0]}`);
@@ -488,7 +582,7 @@ async function run(argv) {
         `Run \`resource-monitor-axi --tui --${stray}${stray === "once" ? "" : " <value>"}\``,
       );
   } else {
-    for (const name of ["json", "full", "fields"])
+    for (const name of SNAPSHOT_ONLY)
       if (flags[name] !== undefined) throw usage(`--${name} is for the snapshot, not --tui`);
     if (!flags.once && !(process.stdout.isTTY && process.stdin.isTTY)) {
       throw usage(
@@ -503,7 +597,7 @@ async function run(argv) {
 
   const config = loadConfig(flags.config);
   const intervalS = parseInterval(flags.interval, config.intervalS);
-  const windowS = WINDOWS.find((w) => w.label === config.window).seconds;
+  const windowS = WINDOWS.find((w) => w.label === config.window)?.seconds ?? DEFAULT_WINDOW_S;
   const remotes = config.hosts.map(initialState);
   const local = config.local ? localState(config.local) : null;
   const states = [...remotes, ...(local ? [local] : [])];
@@ -511,6 +605,7 @@ async function run(argv) {
   if (flags.tui) for (const state of states) hydrate(state, intervalS);
 
   // The panel opens on the servers, or on this machine when there are none.
+  /** @type {Ui["scope"]} */
   const scope = remotes.length ? "servers" : "local";
   try {
     if (flags.tui && !flags.once) {
@@ -521,7 +616,7 @@ async function run(argv) {
     await Promise.all(states.map((st) => refresh(st)));
     if (flags.tui) {
       const depth = detectColorDepth(process.env, process.stdout.isTTY);
-      return renderFrame(scope === "local" ? [local] : remotes, {
+      return renderFrame(scope === "local" && local ? [local] : remotes, {
         allStates: states,
         view,
         windowS,
@@ -540,6 +635,7 @@ async function run(argv) {
   }
 }
 
+/** @param {string[]} argv */
 function init(argv) {
   if (argv.length)
     throw usage(`init takes no arguments, got ${argv[0]}`, "Set RESOURCE_MONITOR_AXI_CONFIG to choose another path");
@@ -555,12 +651,14 @@ function init(argv) {
   };
 }
 
+/** @param {string[]} argv */
 async function add(argv) {
+  /** @type {string | undefined} */
   let config;
   let json = false;
+  /** @type {string[]} */
   const positional = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
+  for (let i = 0, arg = argv[i]; arg !== undefined; arg = argv[++i]) {
     if (arg === "--config") {
       config = argv[++i];
       if (config === undefined) throw usage("--config needs a value");
@@ -572,19 +670,20 @@ async function add(argv) {
       positional.push(arg);
     }
   }
-  if (positional.length === 0) {
+  const [alias, ...extra] = positional;
+  if (alias === undefined) {
     throw usage("add needs an ssh host alias", "Example: `resource-monitor-axi add build-box`");
   }
-  if (positional.length > 1) {
+  if (extra.length) {
     throw usage(`add takes one ssh alias, got ${positional.length}`, "Run `resource-monitor-axi add <ssh-alias>`");
   }
-  const alias = positional[0];
   const targetPath = config ?? configPath();
 
   const [sshInfo, reach] = await Promise.all([inspectSshHost(alias), checkReachability(alias)]);
 
   const result = addHostToConfig(alias, targetPath);
 
+  /** @type {Record<string, unknown>} */
   const doc = {
     host: alias,
     hostname: sshInfo.hostname || alias,
@@ -615,13 +714,14 @@ async function add(argv) {
 /**
  * Bare flags mean the snapshot or panel, so route them onto a command name for
  * runAxiCli, which owns help, version, the built-in `update` and error framing.
+ * @param {string[]} raw
  */
 export function normalizeArgv(raw) {
   // No arguments at all is the home view: live data under the SDK's bin and description.
   if (raw.length === 0) return [];
-  for (let i = 0; i < raw.length; i++) {
-    if (VALUE_FLAGS.includes(raw[i])) i++;
-    else if (!raw[i].startsWith("-")) return [raw[i], ...raw.slice(0, i), ...raw.slice(i + 1)];
+  for (let i = 0, arg = raw[i]; arg !== undefined; arg = raw[++i]) {
+    if (VALUE_FLAGS.includes(arg)) i++;
+    else if (!arg.startsWith("-")) return [arg, ...raw.slice(0, i), ...raw.slice(i + 1)];
   }
   if (raw.includes("--help") || raw.includes("-h")) return ["--help"];
   const version = raw.find((arg) => arg === "--version" || arg === "-v" || arg === "-V");
@@ -629,6 +729,7 @@ export function normalizeArgv(raw) {
   return ["run", ...raw];
 }
 
+/** @param {string[]} argv */
 export async function main(argv) {
   await runAxiCli({
     argv: normalizeArgv(argv),

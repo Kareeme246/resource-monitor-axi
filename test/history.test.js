@@ -7,7 +7,10 @@ import { applyKey, hydrate, normalizeArgv, refresh } from "../src/cli.js";
 import { addRecord, HISTORY_MS, historyPath, loadHistory, recordOf } from "../src/history.js";
 import { REMOTE_SCRIPT } from "../src/remote-script.js";
 
+/** @import { HostState, Ui } from "../src/types.js" */
+
 const NOW = 1_800_000_000_000;
+/** @param {(dir: string) => void} fn */
 const inTemp = (fn) => {
   const dir = mkdtempSync(join(tmpdir(), "rma-history-"));
   try {
@@ -23,7 +26,7 @@ test("history lives in the state directory, one safely named file per host", () 
 });
 
 test("a chart record keeps the raw cpu reading, not the smoothed number", () => {
-  assert.deepEqual(recordOf({ cpuPct: 60, cpuNowPct: 10, memPct: 3, diskPct: 4 }, 5), {
+  assert.deepEqual(recordOf({ os: "Darwin", cpuPct: 60, cpuNowPct: 10, memPct: 3, diskPct: 4 }, 5), {
     t: 5,
     cpu: 10,
     mem: 3,
@@ -54,32 +57,43 @@ test("a long-running panel trims memory and disk too", () => {
 });
 
 test("an unwritable history never stops the panel", () => {
+  /** @type {Pick<HostState, "points" | "historyPath">} */
   const state = { historyPath: "/dev/null/nope/h.jsonl" };
   addRecord(state, { t: NOW, cpu: 2 });
-  assert.equal(state.points.length, 1);
+  assert.equal(state.points?.length, 1);
 });
 
 test("samples and failures both land in history, and a restart reads them back", async () => {
   await inTemp2(async (dir) => {
     const path = join(dir, "h.jsonl");
-    const state = { host: "h", historyPath: path };
-    await refresh(state, async () => ({ cpuPct: 40, memPct: 5 }));
+    const state = hostState({ historyPath: path });
+    await refresh(state, async () => ({ os: "Darwin", cpuPct: 40, memPct: 5 }));
     await refresh(state, async () => {
       throw new Error("connection refused");
     });
-    const reread = { host: "h" };
+    const reread = hostState();
     const later = Date.now() + 600_000;
     hydrate(reread, 15, { now: later, path });
-    assert.equal(reread.points.length, 2);
-    assert.equal(reread.points[1].down, 1);
-    assert.equal(reread.lastReadingAt, reread.points[0].t);
-    assert.equal(reread.panelOff.to, later);
-    const soon = { host: "h" };
-    hydrate(soon, 15, { now: reread.points[1].t + 5000, path });
+    const [first, second] = reread.points ?? [];
+    assert.equal(reread.points?.length, 2);
+    assert.equal(second?.down, 1);
+    assert.equal(reread.lastReadingAt, first?.t);
+    assert.equal(reread.panelOff?.to, later);
+    const soon = hostState();
+    hydrate(soon, 15, { now: (second?.t ?? 0) + 5000, path });
     assert.equal(soon.panelOff, undefined);
   });
 });
 
+/**
+ * @param {Partial<HostState>} extra
+ * @returns {HostState}
+ */
+function hostState(extra = {}) {
+  return { host: "h", label: "h", simCeiling: 2, ...extra };
+}
+
+/** @param {(dir: string) => Promise<void>} fn */
 async function inTemp2(fn) {
   const dir = mkdtempSync(join(tmpdir(), "rma-history-"));
   try {
@@ -90,7 +104,8 @@ async function inTemp2(fn) {
 }
 
 test("c switches views, v switches between this machine and the servers, w cycles windows, and scrolling stays in range", () => {
-  const ui = { view: "charts", windowS: 3600, scroll: 4, scope: "servers", canToggle: true };
+  /** @type {Ui} */
+  const ui = { view: "charts", windowS: 3600, intervalS: 15, scroll: 4, scope: "servers", canToggle: true };
   applyKey("c", ui);
   assert.deepEqual([ui.view, ui.scroll], ["cards", 0]);
   applyKey("c", ui);
@@ -142,7 +157,8 @@ test("c switches views, v switches between this machine and the servers, w cycle
 });
 
 test("applyKey handles mouse wheel scrolling in SGR mode and ignores clicks or releases", () => {
-  const ui = { scroll: 0, view: "charts", scope: "servers" };
+  /** @type {Ui} */
+  const ui = { scroll: 0, view: "charts", windowS: 3600, intervalS: 15, scope: "servers", canToggle: false };
   const range = { page: 10, maxScroll: 15 };
 
   // SGR wheel down scrolls down by 1

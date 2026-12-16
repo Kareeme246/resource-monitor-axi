@@ -10,6 +10,9 @@ import {
   renderPanel,
 } from "../src/render.js";
 
+/** @import { Frame, HostView, Sample } from "../src/types.js" */
+
+/** @type {Sample} */
 const sample = {
   os: "Darwin",
   chip: "Apple M4 Pro",
@@ -25,9 +28,13 @@ const sample = {
   sims: 1,
   xcodebuild: 1,
 };
+/** @type {HostView} */
 const live = { label: "build-box", sample, sampledAt: 1000 };
+/** @type {HostView} */
 const stale = { label: "build-box", sample, sampledAt: 1000, error: "connection timed out" };
+/** @type {HostView} */
 const never = { label: "ghost", error: "host not found" };
+/** @param {string} text */
 const width = (text) => Math.max(...text.split("\n").map((l) => [...l].length));
 
 test("a card is 49 columns wide and plain text without color", () => {
@@ -41,7 +48,7 @@ test("a card is 49 columns wide and plain text without color", () => {
 test("cards reflow into columns when the terminal is wide and a column when narrow", () => {
   const two = renderPanel([live, live], { columns: 100, now: 2000 }).split("\n");
   const one = renderPanel([live, live], { columns: 60, now: 2000 }).split("\n");
-  assert.equal(two.find((l) => l.startsWith("╭")).split("build-box").length - 1, 2);
+  assert.equal((two.find((l) => l.startsWith("╭"))?.split("build-box").length ?? 0) - 1, 2);
   assert.equal(two.filter((l) => l.startsWith("╭")).length, 1);
   assert.equal(one.filter((l) => l.startsWith("╭")).length, 2);
 });
@@ -54,13 +61,16 @@ test("narrow terminals shrink the card instead of overflowing", () => {
 });
 
 test("sims bar and verdict respect per-host simCeiling", () => {
+  /** @type {HostView} */
   const custom = { label: "mini", sample: { ...sample, sims: 2 }, simCeiling: 4 };
   const out = renderPanel([custom], { columns: 60, now: 2000 });
   assert.match(out, /2\/4/);
 });
 
 test("two configured hosts reflow cleanly when narrow and wide", () => {
+  /** @type {HostView} */
   const h1 = { label: "build-box", sample, simCeiling: 2 };
+  /** @type {HostView} */
   const h2 = { label: "mini", sample: { ...sample, sims: 2 }, simCeiling: 4 };
 
   for (const columns of [25, 30, 35, 49, 60, 100, 120]) {
@@ -80,6 +90,7 @@ test("short terminals drop the card padding before the metrics", () => {
 });
 
 test("a card keeps every metric row when the pane is short, and the body scrolls", () => {
+  /** @param {Frame} frame */
   const textOf = (frame) => frame.body.map((line) => line.map((seg) => seg.text).join(""));
   const states = [live, live, live];
   for (const rows of [6, 10, 16]) {
@@ -91,10 +102,9 @@ test("a card keeps every metric row when the pane is short, and the body scrolls
   }
   // A card's floor is its tight shape: nothing is dropped, the padding goes first.
   const short = textOf(cardsFrame([live], { columns: 49, rows: 4, now: 2000 }));
-  assert.match(short[1], /^│ {3}● busy {2}cpu 62%/, "the status line sits under the title");
-  assert.equal(short[2].startsWith("│   cpu"), true, "no blank padding row between the status line and the metrics");
+  assert.match(short[1] ?? "", /^│ {3}● busy {2}cpu 62%/, "the status line sits under the title");
+  assert.equal(short[2]?.startsWith("│   cpu"), true, "no blank padding row between the status line and the metrics");
   const frame = composeFrame(cardsFrame([live], { columns: 49, rows: 4, now: 2000 }), {
-    columns: 49,
     rows: 4,
     footer: [[{ text: "  q quit" }]],
   });
@@ -104,6 +114,7 @@ test("a card keeps every metric row when the pane is short, and the body scrolls
 
 test("a card's status line sits under its title, above the metric rows", () => {
   const lines = renderPanel([live], { columns: 60, now: 2000 }).split("\n");
+  /** @param {RegExp} re */
   const at = (re) => lines.findIndex((l) => re.test(l));
   const title = at(/^╭─ ● build-box /);
   const verdict = at(/^│ {3}● busy {2}cpu 62%/);
@@ -137,9 +148,9 @@ test("a host never reached shows no reading yet", () => {
 
 test("snapshot rows mark unreachable hosts and keep the others", () => {
   const rows = snapshotData([live, never], 2000);
-  assert.equal(rows[0].verdict, "busy");
-  assert.equal(rows[0].simsFree, 1);
-  assert.deepEqual([rows[1].status, rows[1].verdict, rows[1].error], ["unreachable", null, "host not found"]);
+  assert.equal(rows[0]?.verdict, "busy");
+  assert.equal(rows[0]?.simsFree, 1);
+  assert.deepEqual([rows[1]?.status, rows[1]?.verdict, rows[1]?.error], ["unreachable", null, "host not found"]);
 });
 
 test("formatHeaderLine wraps onto further lines instead of dropping parts across widths", () => {
