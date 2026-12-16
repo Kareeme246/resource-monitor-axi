@@ -3,7 +3,7 @@ import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import YAML from "yaml";
 
-export const DEFAULT_HOSTS = [];
+const DEFAULT_HOSTS = [];
 export const DEFAULT_INTERVAL_S = 15;
 /** A sample is a few commands over ssh; never poll a host faster than this. */
 export const MIN_INTERVAL_S = 3;
@@ -17,14 +17,14 @@ export const WINDOWS = [
 export const DEFAULT_WINDOW = "1h";
 /** The sample intervals `i` cycles through, in seconds. */
 export const INTERVALS = [3, 5, 15, 30, 60];
-export const DEFAULT_SIM_CEILING = 2;
+const DEFAULT_SIM_CEILING = 2;
 
 export function configPath(env = process.env) {
   const base = env.XDG_CONFIG_HOME || join(homedir(), ".config");
   return env.RESOURCE_MONITOR_AXI_CONFIG || join(base, "resource-monitor-axi", "config.yaml");
 }
 
-export function legacyConfigPath(path = configPath()) {
+function legacyConfigPath(path = configPath()) {
   return path.replace(/\.ya?ml$/, ".json");
 }
 
@@ -77,7 +77,8 @@ export function loadConfig(path = configPath()) {
   const rawHosts = parsed.hosts ?? [];
   if (!Array.isArray(rawHosts)) throw new Error(`${effectivePath}: "hosts" must be an array`);
   const local = localEntry(parsed.local, effectivePath);
-  if (rawHosts.length === 0 && !local) throw new Error(`${effectivePath} has nothing to monitor: add "hosts" or remove "local": false`);
+  if (rawHosts.length === 0 && !local)
+    throw new Error(`${effectivePath} has nothing to monitor: add "hosts" or remove "local": false`);
   const hosts = rawHosts.map((entry) => {
     const host = typeof entry === "string" ? entry : entry?.host;
     if (typeof host !== "string" || host === "") {
@@ -156,14 +157,14 @@ export function addHostToConfig(alias, path = configPath()) {
       return { added: false, alreadyPresent: true, path: effectivePath, created: false };
     }
     json.hosts = [...hosts, alias];
-    writeFileSync(effectivePath, JSON.stringify(json, null, 2) + "\n", "utf8");
+    writeFileSync(effectivePath, `${JSON.stringify(json, null, 2)}\n`, "utf8");
     return { added: true, alreadyPresent: false, path: effectivePath, created: false };
   }
 
   if (!existsSync(effectivePath)) {
     mkdirSync(dirname(effectivePath), { recursive: true });
     const doc = YAML.parseDocument(DEFAULT_CONFIG_YAML);
-    let hosts = doc.get("hosts");
+    const hosts = doc.get("hosts");
     if (hosts && typeof hosts === "object" && Array.isArray(hosts.items)) {
       hosts.flow = false;
       hosts.add(alias);
@@ -185,7 +186,7 @@ export function addHostToConfig(alias, path = configPath()) {
     writeFileSync(effectivePath, doc.toString(), "utf8");
     return { added: true, alreadyPresent: false, path: effectivePath, created: false };
   }
-  let hosts = doc.get("hosts");
+  const hosts = doc.get("hosts");
   if (hosts === undefined || hosts === null) {
     doc.set("hosts", [alias]);
     writeFileSync(effectivePath, doc.toString(), "utf8");

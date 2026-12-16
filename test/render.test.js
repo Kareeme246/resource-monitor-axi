@@ -1,9 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardsFrame, composeFrame, formatHeaderLine, formatHeaderLines, formatQueryTime, renderPanel } from "../src/render.js";
 import { snapshotData } from "../src/cli.js";
+import {
+  cardsFrame,
+  composeFrame,
+  formatHeaderLine,
+  formatHeaderLines,
+  formatQueryTime,
+  renderPanel,
+} from "../src/render.js";
 
-const sample = { os: "Darwin", chip: "Apple M4 Pro", cores: 14, cpuPct: 62, load1: 4, load5: 4, memPct: 40, memPressure: "normal", gpuPct: 20, diskPct: 44, diskFreeGB: 259, sims: 1, xcodebuild: 1 };
+const sample = {
+  os: "Darwin",
+  chip: "Apple M4 Pro",
+  cores: 14,
+  cpuPct: 62,
+  load1: 4,
+  load5: 4,
+  memPct: 40,
+  memPressure: "normal",
+  gpuPct: 20,
+  diskPct: 44,
+  diskFreeGB: 259,
+  sims: 1,
+  xcodebuild: 1,
+};
 const live = { label: "build-box", sample, sampledAt: 1000 };
 const stale = { label: "build-box", sample, sampledAt: 1000, error: "connection timed out" };
 const never = { label: "ghost", error: "host not found" };
@@ -64,7 +85,7 @@ test("a card keeps every metric row when the pane is short, and the body scrolls
   for (const rows of [6, 10, 16]) {
     const body = textOf(cardsFrame(states, { columns: 49, rows, now: 2000 }));
     assert.equal(body.filter((l) => l.startsWith("╭")).length, 3, `rows ${rows}: every panel keeps its box`);
-    assert.equal(body.filter((l) => /^│   cpu /.test(l)).length, 3, `rows ${rows}: every metric row stays`);
+    assert.equal(body.filter((l) => /^│ {3}cpu /.test(l)).length, 3, `rows ${rows}: every metric row stays`);
     assert.equal(body.filter((l) => l.includes("● busy")).length, 3, `rows ${rows}: the verdict stays`);
     assert.equal(body.filter((l) => /^╰─+╯$/.test(l)).length, 3, `rows ${rows}: the bottom edge stays`);
   }
@@ -72,7 +93,11 @@ test("a card keeps every metric row when the pane is short, and the body scrolls
   const short = textOf(cardsFrame([live], { columns: 49, rows: 4, now: 2000 }));
   assert.match(short[1], /^│ {3}● busy {2}cpu 62%/, "the status line sits under the title");
   assert.equal(short[2].startsWith("│   cpu"), true, "no blank padding row between the status line and the metrics");
-  const frame = composeFrame(cardsFrame([live], { columns: 49, rows: 4, now: 2000 }), { columns: 49, rows: 4, footer: [[{ text: "  q quit" }]] });
+  const frame = composeFrame(cardsFrame([live], { columns: 49, rows: 4, now: 2000 }), {
+    columns: 49,
+    rows: 4,
+    footer: [[{ text: "  q quit" }]],
+  });
   assert.equal(frame.maxScroll > 0, true, "a card taller than the pane scrolls");
   assert.equal(frame.text.split("\n").length, 4);
 });
@@ -118,51 +143,67 @@ test("snapshot rows mark unreachable hosts and keep the others", () => {
 });
 
 test("formatHeaderLine wraps onto further lines instead of dropping parts across widths", () => {
-  assert.equal(formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 80 }), "resource-monitor-axi · 11:25 · 2 live · 0 stale");
-  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 80 }), ["resource-monitor-axi · 11:25 · 2 live · 0 stale"]);
+  assert.equal(
+    formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 80 }),
+    "resource-monitor-axi · 11:25 · 2 live · 0 stale",
+  );
+  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 80 }), [
+    "resource-monitor-axi · 11:25 · 2 live · 0 stale",
+  ]);
 
-  assert.equal(formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 49 }), "resource-monitor-axi · 11:25 · 2 live · 0 stale");
-  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 49 }), ["resource-monitor-axi · 11:25 · 2 live · 0 stale"]);
+  assert.equal(
+    formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 49 }),
+    "resource-monitor-axi · 11:25 · 2 live · 0 stale",
+  );
+  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 49 }), [
+    "resource-monitor-axi · 11:25 · 2 live · 0 stale",
+  ]);
 
-  assert.equal(formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 45 }), "resource-monitor-axi · 11:25 · 2 live\n0 stale");
-  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 45 }), ["resource-monitor-axi · 11:25 · 2 live", "0 stale"]);
+  assert.equal(
+    formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 45 }),
+    "resource-monitor-axi · 11:25 · 2 live\n0 stale",
+  );
+  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 45 }), [
+    "resource-monitor-axi · 11:25 · 2 live",
+    "0 stale",
+  ]);
 
-  assert.equal(formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 37 }), "resource-monitor-axi · 11:25\n2 live · 0 stale");
-  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 37 }), ["resource-monitor-axi · 11:25", "2 live · 0 stale"]);
+  assert.equal(
+    formatHeaderLine({ time: "11:25", live: 2, stale: 0, columns: 37 }),
+    "resource-monitor-axi · 11:25\n2 live · 0 stale",
+  );
+  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 37 }), [
+    "resource-monitor-axi · 11:25",
+    "2 live · 0 stale",
+  ]);
 
-  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 25 }), ["resource-monitor-axi", "11:25 · 2 live", "0 stale"]);
-  assert.equal(formatHeaderLine({ time: "11:25", live: 2, stale: 1, columns: 80 }), "resource-monitor-axi · 11:25 · 2 live · 1 stale");
+  assert.deepEqual(formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 25 }), [
+    "resource-monitor-axi",
+    "11:25 · 2 live",
+    "0 stale",
+  ]);
+  assert.equal(
+    formatHeaderLine({ time: "11:25", live: 2, stale: 1, columns: 80 }),
+    "resource-monitor-axi · 11:25 · 2 live · 1 stale",
+  );
 });
 
 test("formatHeaderLines greedily fills the first line instead of prematurely wrapping on name", () => {
   // At width 45 (room 43): name (20) + time (8) + 2 live (9) = 37 chars fits on line 1, only 0 stale wraps
   const lines45 = formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 45 });
-  assert.deepEqual(lines45, [
-    "resource-monitor-axi · 11:25 · 2 live",
-    "0 stale",
-  ]);
+  assert.deepEqual(lines45, ["resource-monitor-axi · 11:25 · 2 live", "0 stale"]);
 
   // At width 40 (room 38): name + time + 2 live (37 chars) still fits on line 1
   const lines40 = formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 40 });
-  assert.deepEqual(lines40, [
-    "resource-monitor-axi · 11:25 · 2 live",
-    "0 stale",
-  ]);
+  assert.deepEqual(lines40, ["resource-monitor-axi · 11:25 · 2 live", "0 stale"]);
 
   // At width 37 (room 35): name + time (28 chars) fits on line 1, live and stale wrap
   const lines37 = formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 37 });
-  assert.deepEqual(lines37, [
-    "resource-monitor-axi · 11:25",
-    "2 live · 0 stale",
-  ]);
+  assert.deepEqual(lines37, ["resource-monitor-axi · 11:25", "2 live · 0 stale"]);
 
   // At width 25 (room 23): name fits on line 1, time + live on line 2, stale on line 3
   const lines25 = formatHeaderLines({ time: "11:25", live: 2, stale: 0, columns: 25 });
-  assert.deepEqual(lines25, [
-    "resource-monitor-axi",
-    "11:25 · 2 live",
-    "0 stale",
-  ]);
+  assert.deepEqual(lines25, ["resource-monitor-axi", "11:25 · 2 live", "0 stale"]);
 });
 
 test("formatQueryTime formats in the machine's 24h time and handles midnight", () => {

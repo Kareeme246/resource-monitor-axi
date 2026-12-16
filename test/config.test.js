@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { writeFileSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
 import { loadConfig } from "../src/config.js";
 
 test("loadConfig parses hosts with default and custom simCeiling", () => {
@@ -11,11 +11,7 @@ test("loadConfig parses hosts with default and custom simCeiling", () => {
     writeFileSync(
       tmp,
       JSON.stringify({
-        hosts: [
-          "build-box",
-          { host: "mini", label: "Mac mini", simCeiling: 4 },
-          { host: "studio", simCeiling: 1 },
-        ],
+        hosts: ["build-box", { host: "mini", label: "Mac mini", simCeiling: 4 }, { host: "studio", simCeiling: 1 }],
         interval: 10,
       }),
     );
@@ -27,9 +23,7 @@ test("loadConfig parses hosts with default and custom simCeiling", () => {
       { host: "studio", label: "studio", simCeiling: 1 },
     ]);
   } finally {
-    try {
-      unlinkSync(tmp);
-    } catch {}
+    rmSync(tmp, { force: true });
   }
 });
 
@@ -54,9 +48,7 @@ test("loadConfig rejects invalid simCeiling", () => {
     );
     assert.throws(() => loadConfig(tmp), /simCeiling/);
   } finally {
-    try {
-      unlinkSync(tmp);
-    } catch {}
+    rmSync(tmp, { force: true });
   }
 });
 
@@ -72,7 +64,7 @@ test("the interval floor is 3 s and the window defaults to 1h", () => {
     writeFileSync(tmp, JSON.stringify({ hosts: ["a"], interval: 2 }));
     assert.throws(() => loadConfig(tmp), /interval/);
   } finally {
-    unlinkSync(tmp);
+    rmSync(tmp, { force: true });
   }
 });
 
@@ -96,7 +88,7 @@ test("this machine is on by default, configurable, and a config can have only it
     write({ local: "yes" });
     assert.throws(() => loadConfig(tmp), /local/);
   } finally {
-    unlinkSync(tmp);
+    rmSync(tmp, { force: true });
   }
 });
 
@@ -106,14 +98,14 @@ test("loadConfig parses YAML and writeDefaultConfig writes valid YAML with comme
   try {
     const created = writeDefaultConfig(tmpYaml);
     assert.equal(created, true);
-    assert.match(DEFAULT_CONFIG_YAML, /# hosts:\n#   - build-box/);
+    assert.match(DEFAULT_CONFIG_YAML, /# hosts:\n# {3}- build-box/);
     assert.match(DEFAULT_CONFIG_YAML, /hosts: \[\]/);
     const cfg = loadConfig(tmpYaml);
     assert.deepEqual(cfg.hosts, []);
     assert.equal(cfg.intervalS, 15);
     assert.equal(cfg.window, "1h");
   } finally {
-    try { unlinkSync(tmpYaml); } catch {}
+    rmSync(tmpYaml, { force: true });
   }
 });
 
@@ -125,7 +117,10 @@ test("loadConfig falls back to legacy config.json when config.yaml is absent and
     writeFileSync(jsonPath, JSON.stringify({ hosts: ["legacy-host"], interval: 20 }));
     let stderr = "";
     const origStderrWrite = process.stderr.write;
-    process.stderr.write = (chunk) => { stderr += chunk; return true; };
+    process.stderr.write = (chunk) => {
+      stderr += chunk;
+      return true;
+    };
     try {
       const cfg = loadConfig(yamlPath);
       assert.equal(cfg.hosts[0].host, "legacy-host");
@@ -135,6 +130,6 @@ test("loadConfig falls back to legacy config.json when config.yaml is absent and
       process.stderr.write = origStderrWrite;
     }
   } finally {
-    try { unlinkSync(jsonPath); } catch {}
+    rmSync(jsonPath, { force: true });
   }
 });

@@ -33,7 +33,13 @@ writeFileSync(config, JSON.stringify({ hosts: ["good", "bad"], local: false }));
 const cli = (...args) => {
   const r = spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}`, RESOURCE_MONITOR_AXI_CONFIG: config, BLIP_FILE: join(dir, "blip"), XDG_STATE_HOME: join(dir, "state") },
+    env: {
+      ...process.env,
+      PATH: `${fakeBin}:${process.env.PATH}`,
+      RESOURCE_MONITOR_AXI_CONFIG: config,
+      BLIP_FILE: join(dir, "blip"),
+      XDG_STATE_HOME: join(dir, "state"),
+    },
   });
   return { out: r.stdout, err: r.stderr, code: r.status };
 };
@@ -64,7 +70,20 @@ test("--fields picks columns, --full shows all, --json is complete", () => {
 });
 
 test("anything invalid fails loud on stdout with exit 2", () => {
-  for (const args of [["--watch"], ["--nope"], ["--fields", "nope"], ["--view", "cards"], ["--once"], ["--interval", "5"], ["--theme", "pink"], ["--tui", "--once", "--view", "nope"], ["--tui", "--json"], ["--tui"], ["nope"], ["init", "x"]]) {
+  for (const args of [
+    ["--watch"],
+    ["--nope"],
+    ["--fields", "nope"],
+    ["--view", "cards"],
+    ["--once"],
+    ["--interval", "5"],
+    ["--theme", "pink"],
+    ["--tui", "--once", "--view", "nope"],
+    ["--tui", "--json"],
+    ["--tui"],
+    ["nope"],
+    ["init", "x"],
+  ]) {
     const { out, err, code } = cli(...args);
     assert.equal(code, 2, args.join(" "));
     assert.match(out, /^error: /, args.join(" "));
@@ -97,7 +116,11 @@ test("a connection that drops without a reason recovers, and if it does not, say
   const hosts = join(dir, "blip.json");
   writeFileSync(hosts, JSON.stringify({ hosts: ["blip", "silent"], local: false }));
   const doc = JSON.parse(cli("--config", hosts, "--json").out);
-  assert.deepEqual(doc.hosts.map((h) => h.host), ["blip"], "one dropped connection is not a host going away");
+  assert.deepEqual(
+    doc.hosts.map((h) => h.host),
+    ["blip"],
+    "one dropped connection is not a host going away",
+  );
   assert.equal(doc.unreachable[0].error, "connection lost");
   assert.doesNotMatch(JSON.stringify(doc), /exited/);
 });
@@ -117,7 +140,11 @@ test("this machine is reported apart, with no ssh, and stays out of the remote c
   assert.ok(["free", "busy", "saturated"].includes(doc.local.verdict));
   assert.equal(typeof doc.local.cores, "number");
   assert.equal(doc.count, 1);
-  assert.match(doc.summary, /^0 free, 0 busy, 0 saturated, 1 unreachable$/, "no remote reachable leaves this machine reporting");
+  assert.match(
+    doc.summary,
+    /^0 free, 0 busy, 0 saturated, 1 unreachable$/,
+    "no remote reachable leaves this machine reporting",
+  );
   const toon = cli("--config", both).out;
   assert.match(toon, /local:\n {2}host: laptop\n {2}verdict: /);
   assert.match(toon, /hosts: \[\]/);

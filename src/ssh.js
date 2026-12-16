@@ -14,24 +14,25 @@ const HARD_TIMEOUT_MS = 15_000;
  */
 const controlPath = () => join(CONTROL_DIR, `%C-${process.pid}`);
 
-export function sshArgs(host, { reuse = true, sshConfig = process.env.RESOURCE_MONITOR_AXI_SSH_CONFIG } = {}) {
+function sshArgs(host, { reuse = true, sshConfig = process.env.RESOURCE_MONITOR_AXI_SSH_CONFIG } = {}) {
   const args = [];
   if (sshConfig) args.push("-F", sshConfig);
   args.push(
-    "-o", "BatchMode=yes",
-    "-o", `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
-    "-o", "ServerAliveInterval=5",
-    "-o", "ServerAliveCountMax=2",
-    "-o", "LogLevel=ERROR",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
+    "-o",
+    "ServerAliveInterval=5",
+    "-o",
+    "ServerAliveCountMax=2",
+    "-o",
+    "LogLevel=ERROR",
   );
   if (reuse) {
     mkdirSync(CONTROL_DIR, { recursive: true, mode: 0o700 });
     // %C hashes host, port and user, so one master serves every tick.
-    args.push(
-      "-o", "ControlMaster=auto",
-      "-o", `ControlPath=${controlPath()}`,
-      "-o", "ControlPersist=120",
-    );
+    args.push("-o", "ControlMaster=auto", "-o", `ControlPath=${controlPath()}`, "-o", "ControlPersist=120");
   }
   args.push(host, "sh", "-s");
   return args;
@@ -44,12 +45,7 @@ export async function closeConnections(hosts, options = {}) {
     hosts.map(
       (host) =>
         new Promise((resolve) => {
-          const args = [
-            ...(config ? ["-F", config] : []),
-            "-o", `ControlPath=${controlPath()}`,
-            "-O", "exit",
-            host,
-          ];
+          const args = [...(config ? ["-F", config] : []), "-o", `ControlPath=${controlPath()}`, "-O", "exit", host];
           const child = spawn("ssh", args, { stdio: "ignore" });
           child.on("error", resolve);
           child.on("close", resolve);
@@ -106,7 +102,7 @@ function runScript(command, args, options) {
         reject(error);
       }
     });
-    child.stdin.on("error", () => {});
+    child.stdin.on("error", () => undefined);
     child.stdin.end(REMOTE_SCRIPT);
   });
 }
@@ -114,7 +110,7 @@ function runScript(command, args, options) {
 const CONNECTION_LOST = "connection lost";
 
 /** Boil ssh's stderr down to one line a card can show. */
-export function shortReason(stderr, code) {
+function shortReason(stderr, code) {
   const line = stderr
     .split("\n")
     .map((l) => l.trim())
@@ -128,7 +124,13 @@ export function shortReason(stderr, code) {
   if (lower.includes("no route")) return "no route to host";
   if (lower.includes("permission denied")) return "ssh auth failed";
   if (lower.includes("host key")) return "host key problem";
-  if (lower.includes("broken pipe") || lower.includes("closed by") || lower.includes("reset by") || lower.includes("not responding")) return CONNECTION_LOST;
+  if (
+    lower.includes("broken pipe") ||
+    lower.includes("closed by") ||
+    lower.includes("reset by") ||
+    lower.includes("not responding")
+  )
+    return CONNECTION_LOST;
   return line.replace(/^ssh: /, "").slice(0, 60);
 }
 
@@ -179,20 +181,17 @@ export function checkReachability(host, options = {}) {
   const timeoutS = options.connectTimeoutS ?? CONNECT_TIMEOUT_S;
   const args = [];
   if (sshConfig) args.push("-F", sshConfig);
-  args.push(
-    "-o", "BatchMode=yes",
-    "-o", `ConnectTimeout=${timeoutS}`,
-    "-o", "LogLevel=ERROR",
-    host,
-    "true",
-  );
+  args.push("-o", "BatchMode=yes", "-o", `ConnectTimeout=${timeoutS}`, "-o", "LogLevel=ERROR", host, "true");
   return new Promise((resolve) => {
     const child = spawn("ssh", args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      resolve({ reachable: false, error: "connection timed out" });
-    }, options.timeoutMs ?? (timeoutS + 2) * 1000);
+    const timer = setTimeout(
+      () => {
+        child.kill("SIGKILL");
+        resolve({ reachable: false, error: "connection timed out" });
+      },
+      options.timeoutMs ?? (timeoutS + 2) * 1000,
+    );
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("error", (error) => {
       clearTimeout(timer);

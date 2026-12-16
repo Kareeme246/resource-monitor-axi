@@ -17,7 +17,7 @@ export const THRESHOLDS = {
   diskFreeGB: { busy: 30, saturated: 10 },
 };
 
-export const LEVELS = ["free", "busy", "saturated"];
+const LEVELS = ["free", "busy", "saturated"];
 
 /** Health colour of a used-percentage bar, from the same cut points as the verdict. */
 export function usageLevel(pct, cut) {

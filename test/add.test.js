@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { addHostToConfig, configPath } from "../src/config.js";
 import { normalizeArgv } from "../src/cli.js";
+import { addHostToConfig } from "../src/config.js";
 import { checkReachability, inspectSshHost } from "../src/ssh.js";
 
 const BIN = fileURLToPath(new URL("../bin/resource-monitor-axi.js", import.meta.url));
