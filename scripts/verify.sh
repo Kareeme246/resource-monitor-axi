@@ -25,6 +25,7 @@ biome_clean() {
 
 step "guardrails" node scripts/guardrails.mjs
 step "biome" biome_clean
+step "typecheck" pnpm exec tsc -p .
 step "knip" pnpm exec knip
 step "tests" pnpm test
 printf '\nverify: all checks passed\n'

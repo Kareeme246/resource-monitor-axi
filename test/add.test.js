@@ -246,6 +246,7 @@ esac
   const config = join(dir, "config.yaml");
   writeFileSync(config, "hosts: []\ninterval: 15\n");
 
+  /** @param {string[]} args */
   const runCli = (...args) => {
     const r = spawnSync(process.execPath, [BIN, ...args], {
       encoding: "utf8",

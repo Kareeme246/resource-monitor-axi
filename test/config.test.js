@@ -70,10 +70,11 @@ test("the interval floor is 3 s and the window defaults to 1h", () => {
 
 test("this machine is on by default, configurable, and a config can have only it", () => {
   const tmp = join(tmpdir(), `resource-monitor-axi-cfg-local-${Date.now()}.json`);
+  /** @param {unknown} json */
   const write = (json) => writeFileSync(tmp, JSON.stringify(json));
   try {
     write({ hosts: ["a"] });
-    assert.equal(loadConfig(tmp).local.simCeiling, 2);
+    assert.equal(loadConfig(tmp).local?.simCeiling, 2);
     write({ hosts: [], local: { label: "laptop", simCeiling: 3 } });
     assert.deepEqual(loadConfig(tmp).local, { name: "laptop", simCeiling: 3 });
     assert.deepEqual(loadConfig(tmp).hosts, []);
@@ -123,7 +124,7 @@ test("loadConfig falls back to legacy config.json when config.yaml is absent and
     };
     try {
       const cfg = loadConfig(yamlPath);
-      assert.equal(cfg.hosts[0].host, "legacy-host");
+      assert.equal(cfg.hosts[0]?.host, "legacy-host");
       assert.equal(cfg.intervalS, 20);
       assert.match(stderr, /found; move to/);
     } finally {

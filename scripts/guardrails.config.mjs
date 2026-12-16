@@ -1,3 +1,4 @@
+/** @type {{ baseRef: string, exclude: RegExp[], commentExts: string[], designExts: string[], designInclude: RegExp, sizeExts: string[], tokenTables: RegExp, designRules: { pattern: RegExp, exts?: string[] }[], pinnedTools: string[] }} */
 export default {
   baseRef: "origin/main",
   exclude: [/^node_modules\//, /^scripts\/baselines\//],

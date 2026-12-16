@@ -6,6 +6,7 @@
     "test": "node --test \"test/*.test.js\"",
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
+    "typecheck": "tsc -p .",
     "knip": "knip",
     "guardrails": "node scripts/guardrails.mjs",
     "verify": "scripts/verify.sh"
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@types/node": "^22.20.8",
     "knip": "6.56.0",
     "typescript": "6.0.3"
   }

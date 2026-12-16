@@ -3,14 +3,18 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { applyKey, panel } from "../src/cli.js";
 
+/** @import { HostState, Ui } from "../src/types.js" */
+
 class MockStdout extends EventEmitter {
   constructor() {
     super();
     this.columns = 80;
     this.rows = 24;
     this.isTTY = true;
+    /** @type {string[]} */
     this.frames = [];
   }
+  /** @param {unknown} chunk */
   write(chunk) {
     if (typeof chunk === "string" && chunk.startsWith("\x1b[H")) {
       this.frames.push(chunk);
@@ -38,14 +42,17 @@ class MockStdin extends EventEmitter {
 test("r triggers an immediate sample across remotes and local, while R does nothing", async () => {
   const stdout = new MockStdout();
   const stdin = new MockStdin();
+  /** @type {Ui} */
   const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "servers", canToggle: true };
 
   let remoteSamples = 0;
   let localSamples = 0;
+  /** @type {HostState[]} */
   const remotes = [
     {
       host: "server1",
       label: "server1",
+      simCeiling: 2,
       points: [],
       sampleFn: async () => {
         remoteSamples++;
@@ -53,10 +60,12 @@ test("r triggers an immediate sample across remotes and local, while R does noth
       },
     },
   ];
+  /** @type {HostState} */
   const local = {
     host: "_local",
     local: true,
     label: "laptop",
+    simCeiling: 2,
     points: [],
     sampleFn: async () => {
       localSamples++;
@@ -96,14 +105,17 @@ test("r triggers an immediate sample across remotes and local, while R does noth
 test("refresh works in both v views (scope local or servers)", async () => {
   const stdout = new MockStdout();
   const stdin = new MockStdin();
+  /** @type {Ui} */
   const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "local", canToggle: true };
 
   let remoteCount = 0;
   let localCount = 0;
+  /** @type {HostState[]} */
   const remotes = [
     {
       host: "box",
       label: "box",
+      simCeiling: 2,
       points: [],
       sampleFn: async () => {
         remoteCount++;
@@ -111,10 +123,12 @@ test("refresh works in both v views (scope local or servers)", async () => {
       },
     },
   ];
+  /** @type {HostState} */
   const local = {
     host: "_local",
     local: true,
     label: "laptop",
+    simCeiling: 2,
     points: [],
     sampleFn: async () => {
       localCount++;
@@ -141,17 +155,22 @@ test("refresh works in both v views (scope local or servers)", async () => {
 test("a machine with a sample already in flight is not sampled twice", async () => {
   const stdout = new MockStdout();
   const stdin = new MockStdin();
-  const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "servers" };
+  /** @type {Ui} */
+  const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "servers", canToggle: false };
 
   let active = 0;
   let maxActive = 0;
   let callCount = 0;
-  let resolveFlight;
+  /** @type {(value?: unknown) => void} */
+  let resolveFlight = () => undefined;
+
+  /** @type {HostState[]} */
 
   const remotes = [
     {
       host: "box",
       label: "box",
+      simCeiling: 2,
       points: [],
       sampleFn: async () => {
         callCount++;
@@ -198,16 +217,20 @@ test("a machine with a sample already in flight is not sampled twice", async () 
 test("a slow or unreachable machine does not delay other machines from sampling and redrawing", async () => {
   const stdout = new MockStdout();
   const stdin = new MockStdin();
-  const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "servers" };
+  /** @type {Ui} */
+  const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "servers", canToggle: false };
 
   let slowFinished = false;
   let fastFinished = false;
   let fastDrawnFirst = false;
 
+  /** @type {HostState[]} */
+
   const remotes = [
     {
       host: "slow",
       label: "slow",
+      simCeiling: 2,
       points: [],
       sampleFn: async () => {
         await new Promise((r) => setTimeout(r, 120));
@@ -218,6 +241,7 @@ test("a slow or unreachable machine does not delay other machines from sampling 
     {
       host: "fast",
       label: "fast",
+      simCeiling: 2,
       points: [],
       sampleFn: async () => {
         await new Promise((r) => setTimeout(r, 15));
@@ -229,6 +253,7 @@ test("a slow or unreachable machine does not delay other machines from sampling 
     {
       host: "broken",
       label: "broken",
+      simCeiling: 2,
       points: [],
       sampleFn: async () => {
         await new Promise((r) => setTimeout(r, 10));
@@ -263,7 +288,8 @@ test("a slow or unreachable machine does not delay other machines from sampling 
 });
 
 test("applyKey handles r and ignores R without repainting immediately", () => {
-  const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0 };
+  /** @type {Ui} */
+  const ui = { view: "charts", windowS: 3600, intervalS: 60, scroll: 0, scope: "servers", canToggle: false };
   let count = 0;
   assert.equal(applyKey("r", ui, { onRefresh: () => count++ }), false);
   assert.equal(count, 1);

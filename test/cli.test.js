@@ -30,6 +30,7 @@ esac
 const config = join(dir, "config.json");
 writeFileSync(config, JSON.stringify({ hosts: ["good", "bad"], local: false }));
 
+/** @param {string[]} args */
 const cli = (...args) => {
   const r = spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
@@ -117,7 +118,7 @@ test("a connection that drops without a reason recovers, and if it does not, say
   writeFileSync(hosts, JSON.stringify({ hosts: ["blip", "silent"], local: false }));
   const doc = JSON.parse(cli("--config", hosts, "--json").out);
   assert.deepEqual(
-    doc.hosts.map((h) => h.host),
+    doc.hosts.map((/** @type {{ host: string }} */ h) => h.host),
     ["blip"],
     "one dropped connection is not a host going away",
   );

@@ -2,7 +2,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import YAML from "yaml";
+import { messageOf } from "./errors.js";
 
+/** @import { Config, HostConfig, LocalConfig } from "./types.js" */
+
+/** @type {string[]} */
 const DEFAULT_HOSTS = [];
 export const DEFAULT_INTERVAL_S = 15;
 /** A sample is a few commands over ssh; never poll a host faster than this. */
@@ -15,6 +19,7 @@ export const WINDOWS = [
   { label: "24h", seconds: 86400 },
 ];
 export const DEFAULT_WINDOW = "1h";
+export const DEFAULT_WINDOW_S = 3600;
 /** The sample intervals `i` cycles through, in seconds. */
 export const INTERVALS = [3, 5, 15, 30, 60];
 const DEFAULT_SIM_CEILING = 2;
@@ -28,18 +33,24 @@ function legacyConfigPath(path = configPath()) {
   return path.replace(/\.ya?ml$/, ".json");
 }
 
-/** This machine's own entry: on unless `local` is false, with an optional label and ceiling. */
+/**
+ * This machine's own entry: on unless `local` is false, with an optional label and ceiling.
+ * @param {unknown} raw
+ * @param {string} path
+ * @returns {LocalConfig | null}
+ */
 function localEntry(raw, path) {
   if (raw === false) return null;
   if (raw !== undefined && raw !== true && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
     throw new Error(`${path}: "local" must be false or {label, simCeiling}`);
   }
+  /** @type {{ label?: unknown, simCeiling?: unknown }} */
   const entry = raw === true || raw === undefined ? {} : raw;
   const simCeiling = entry.simCeiling ?? DEFAULT_SIM_CEILING;
-  if (!Number.isInteger(simCeiling) || simCeiling < 1) {
+  if (typeof simCeiling !== "number" || !Number.isInteger(simCeiling) || simCeiling < 1) {
     throw new Error(`${path}: "simCeiling" for local must be a positive integer`);
   }
-  return { name: entry.label || hostname().replace(/\.local$/, ""), simCeiling };
+  return { name: entry.label ? String(entry.label) : hostname().replace(/\.local$/, ""), simCeiling };
 }
 
 /**
@@ -49,6 +60,7 @@ function localEntry(raw, path) {
  * configures this machine, which is sampled without ssh.
  * `interval` is seconds between samples and `window` the chart span that opens
  * first (15m, 1h, 6h or 24h). Without a config file, defaults to local machine only.
+ * @returns {Config}
  */
 export function loadConfig(path = configPath()) {
   let effectivePath = path;
@@ -67,24 +79,27 @@ export function loadConfig(path = configPath()) {
       local: localEntry(undefined, effectivePath),
     };
   }
-  let parsed;
+  /** @type {unknown} */
+  let raw;
   try {
-    parsed = YAML.parse(readFileSync(effectivePath, "utf8"));
+    raw = YAML.parse(readFileSync(effectivePath, "utf8"));
   } catch (error) {
-    throw new Error(`cannot read ${effectivePath}: ${error.message}`);
+    throw new Error(`cannot read ${effectivePath}: ${messageOf(error)}`);
   }
-  if (parsed === null || typeof parsed !== "object") parsed = {};
+  /** @type {Record<string, unknown>} */
+  const parsed = raw !== null && typeof raw === "object" ? { ...raw } : {};
   const rawHosts = parsed.hosts ?? [];
   if (!Array.isArray(rawHosts)) throw new Error(`${effectivePath}: "hosts" must be an array`);
   const local = localEntry(parsed.local, effectivePath);
   if (rawHosts.length === 0 && !local)
     throw new Error(`${effectivePath} has nothing to monitor: add "hosts" or remove "local": false`);
+  /** @type {HostConfig[]} */
   const hosts = rawHosts.map((entry) => {
     const host = typeof entry === "string" ? entry : entry?.host;
     if (typeof host !== "string" || host === "") {
       throw new Error(`${effectivePath}: every host needs an ssh alias`);
     }
-    const label = (typeof entry === "object" && entry.label) || host;
+    const label = typeof entry === "object" && entry.label ? String(entry.label) : host;
     const rawCeiling = typeof entry === "object" ? (entry.simCeiling ?? entry.simsCeiling) : undefined;
     const simCeiling = rawCeiling ?? DEFAULT_SIM_CEILING;
     if (typeof simCeiling !== "number" || !Number.isInteger(simCeiling) || simCeiling < 1) {
@@ -97,7 +112,7 @@ export function loadConfig(path = configPath()) {
     throw new Error(`${effectivePath}: "interval" must be a number of seconds, at least ${MIN_INTERVAL_S}`);
   }
   const window = parsed.window ?? DEFAULT_WINDOW;
-  if (!WINDOWS.some((w) => w.label === window)) {
+  if (typeof window !== "string" || !WINDOWS.some((w) => w.label === window)) {
     throw new Error(`${effectivePath}: "window" must be one of ${WINDOWS.map((w) => w.label).join(", ")}`);
   }
   return { hosts, intervalS: interval, window, local };
@@ -121,6 +136,14 @@ window: 1h
 # local: false
 `;
 
+/** @param {unknown} entry */
+const aliasOf = (entry) =>
+  typeof entry === "string"
+    ? entry
+    : entry !== null && typeof entry === "object" && "host" in entry
+      ? entry.host
+      : undefined;
+
 export function writeDefaultConfig(path = configPath()) {
   if (existsSync(path)) return false;
   mkdirSync(dirname(path), { recursive: true });
@@ -132,6 +155,8 @@ export function writeDefaultConfig(path = configPath()) {
  * Append an alias to "hosts:" in the config file, creating the file if absent.
  * Preserves comments and existing structure in YAML files.
  * Adding an existing alias is a no-op that returns alreadyPresent: true.
+ * @param {string} alias
+ * @returns {{ added: boolean, alreadyPresent: boolean, path: string, created: boolean }}
  */
 export function addHostToConfig(alias, path = configPath()) {
   let effectivePath = path;
@@ -143,16 +168,18 @@ export function addHostToConfig(alias, path = configPath()) {
   }
 
   if (effectivePath.endsWith(".json")) {
-    let json;
+    /** @type {unknown} */
+    let raw;
     try {
-      json = JSON.parse(readFileSync(effectivePath, "utf8"));
+      raw = JSON.parse(readFileSync(effectivePath, "utf8"));
     } catch (error) {
-      throw new Error(`cannot read ${effectivePath}: ${error.message}`);
+      throw new Error(`cannot read ${effectivePath}: ${messageOf(error)}`);
     }
-    if (json === null || typeof json !== "object" || Array.isArray(json)) json = {};
+    /** @type {Record<string, unknown>} */
+    const json = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
     const hosts = json.hosts ?? [];
     if (!Array.isArray(hosts)) throw new Error(`${effectivePath}: "hosts" must be an array`);
-    const exists = hosts.some((entry) => (typeof entry === "string" ? entry : entry?.host) === alias);
+    const exists = hosts.some((entry) => aliasOf(entry) === alias);
     if (exists) {
       return { added: false, alreadyPresent: true, path: effectivePath, created: false };
     }
@@ -165,7 +192,7 @@ export function addHostToConfig(alias, path = configPath()) {
     mkdirSync(dirname(effectivePath), { recursive: true });
     const doc = YAML.parseDocument(DEFAULT_CONFIG_YAML);
     const hosts = doc.get("hosts");
-    if (hosts && typeof hosts === "object" && Array.isArray(hosts.items)) {
+    if (YAML.isSeq(hosts)) {
       hosts.flow = false;
       hosts.add(alias);
     } else {
@@ -179,7 +206,7 @@ export function addHostToConfig(alias, path = configPath()) {
   try {
     doc = YAML.parseDocument(readFileSync(effectivePath, "utf8"));
   } catch (error) {
-    throw new Error(`cannot read ${effectivePath}: ${error.message}`);
+    throw new Error(`cannot read ${effectivePath}: ${messageOf(error)}`);
   }
   if (doc.contents === null || doc.contents === undefined) {
     doc.set("hosts", [alias]);
@@ -192,13 +219,10 @@ export function addHostToConfig(alias, path = configPath()) {
     writeFileSync(effectivePath, doc.toString(), "utf8");
     return { added: true, alreadyPresent: false, path: effectivePath, created: false };
   }
-  if (!hosts.items || !Array.isArray(hosts.items)) {
+  if (!YAML.isSeq(hosts)) {
     throw new Error(`${effectivePath}: "hosts" must be an array`);
   }
-  const exists = hosts.items.some((item) => {
-    const val = item?.toJSON?.() ?? item;
-    return (typeof val === "string" ? val : val?.host) === alias;
-  });
+  const exists = hosts.toJSON().some((entry) => aliasOf(entry) === alias);
   if (exists) {
     return { added: false, alreadyPresent: true, path: effectivePath, created: false };
   }

@@ -32,9 +32,14 @@ const EDITORCONFIG = [
 const SUPPRESSION =
   /biome-ignore|eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|knip-ignore|c8 ignore|istanbul ignore/;
 const DIRECTIVE = /^(#!|\/\/\/\s*<reference\b|\/\/\s*@ts-check\b|\/\*\s*@vite-ignore\s*\*\/$)/;
+const IMPORT_TAG = /^@import\s+\{[^}]*\}\s+from\s+["'][^"']+["']\s*$/;
 const TYPE_TAG =
   /^@(param|arg|argument|returns?|type|typedef|property|prop|template|import|satisfies|callback|overload|this|enum|readonly|override)\b\s*(\{.*\})?\s*\[?[\w$.[\]="'-]*\]?\s*$/;
 
+/** @typedef {Map<string, number>} Counts */
+/** @typedef {"comments" | "suppressions" | "design" | "size"} RatchetName */
+
+/** @param {string[]} args */
 const git = (...args) =>
   execFileSync("git", args, {
     cwd: ROOT,
@@ -49,9 +54,15 @@ function trackedFiles() {
     .filter((path) => path !== "" && existsSync(join(ROOT, path)));
 }
 
+/** @param {string} path */
 const extOf = (path) => path.slice(path.lastIndexOf(".") + 1);
+/**
+ * @param {string} path
+ * @param {string[]} exts
+ */
 const matches = (path, exts) => exts.includes(extOf(path)) && !config.exclude.some((re) => re.test(path));
 
+/** @param {string} path */
 function scriptKind(path) {
   const ext = extOf(path);
   if (ext === "tsx") return ts.ScriptKind.TSX;
@@ -60,12 +71,19 @@ function scriptKind(path) {
   return ts.ScriptKind.TS;
 }
 
+/**
+ * @param {string} text
+ * @param {ts.ScriptKind} kind
+ */
 function scriptComments(text, kind) {
   const source = ts.createSourceFile("file", text, ts.ScriptTarget.Latest, true, kind);
+  /** @type {Map<number, string>} */
   const found = new Map();
+  /** @param {ts.CommentRange[] | undefined} ranges */
   const take = (ranges) => {
     for (const range of ranges ?? []) found.set(range.pos, text.slice(range.pos, range.end));
   };
+  /** @param {ts.Node} node */
   const visit = (node) => {
     take(ts.getLeadingCommentRanges(text, node.getFullStart()));
     take(ts.getTrailingCommentRanges(text, node.getEnd()));
@@ -75,25 +93,32 @@ function scriptComments(text, kind) {
   return [...found.values()];
 }
 
+/** @param {string} text */
 function stripCssStrings(text) {
   return text.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (s) => " ".repeat(s.length));
 }
 
+/** @param {string} text */
 const cssComments = (text) => stripCssStrings(text).match(/\/\*[\s\S]*?\*\//g) ?? [];
 
+/** @param {string} text */
 function astroParts(text) {
+  /** @type {{ scripts: string[], styles: string[], template: string }} */
   const parts = { scripts: [], styles: [], template: text };
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   let rest = text;
   if (front) {
-    parts.scripts.push(front[1]);
+    parts.scripts.push(front[1] ?? "");
     rest = text.slice(front[0].length);
   }
-  rest = rest.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/g, (_m, body) => {
-    parts.scripts.push(body);
-    return "";
-  });
-  rest = rest.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/g, (_m, body) => {
+  rest = rest.replace(
+    /<script\b[^>]*>([\s\S]*?)<\/script>/g,
+    (/** @type {string} */ _m, /** @type {string} */ body) => {
+      parts.scripts.push(body);
+      return "";
+    },
+  );
+  rest = rest.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/g, (/** @type {string} */ _m, /** @type {string} */ body) => {
     parts.styles.push(body);
     return "";
   });
@@ -101,6 +126,11 @@ function astroParts(text) {
   return parts;
 }
 
+/**
+ * @param {string} path
+ * @param {string} text
+ * @returns {string[]}
+ */
 function commentsOf(path, text) {
   const ext = extOf(path);
   if (ext === "css") return cssComments(text);
@@ -116,6 +146,7 @@ function commentsOf(path, text) {
   return scriptComments(text, scriptKind(path));
 }
 
+/** @param {string} comment */
 function isTypeOnlyJsdoc(comment) {
   if (!comment.startsWith("/**")) return false;
   const lines = comment
@@ -123,9 +154,10 @@ function isTypeOnlyJsdoc(comment) {
     .split("\n")
     .map((line) => line.replace(/^\s*\*?\s?/, "").trim())
     .filter((line) => line !== "");
-  return lines.length > 0 && lines.every((line) => TYPE_TAG.test(line));
+  return lines.length > 0 && lines.every((line) => TYPE_TAG.test(line) || IMPORT_TAG.test(line));
 }
 
+/** @param {string} comment */
 function classify(comment) {
   const body = comment.trim();
   if (SUPPRESSION.test(body)) return "suppression";
@@ -133,8 +165,13 @@ function classify(comment) {
   return "comment";
 }
 
+/** @param {string} path */
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
 
+/**
+ * @param {string[]} files
+ * @returns {Counts}
+ */
 function countComments(files) {
   const counts = new Map();
   for (const path of files.filter((p) => matches(p, config.commentExts))) {
@@ -144,6 +181,10 @@ function countComments(files) {
   return counts;
 }
 
+/**
+ * @param {string[]} files
+ * @returns {Counts}
+ */
 function countSuppressions(files) {
   const counts = new Map();
   for (const path of files.filter((p) => matches(p, config.commentExts))) {
@@ -153,11 +194,17 @@ function countSuppressions(files) {
   return counts;
 }
 
+/**
+ * @param {string} path
+ * @param {string} text
+ */
 function tokenRanges(path, text) {
   const ext = extOf(path);
+  /** @type {[number, number][]} */
   const ranges = [];
   if (["js", "mjs", "cjs", "ts", "tsx", "jsx"].includes(ext)) {
     const source = ts.createSourceFile("file", text, ts.ScriptTarget.Latest, true, scriptKind(path));
+    /** @param {ts.Node} node */
     const visit = (node) => {
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && config.tokenTables.test(node.name.text)) {
         ranges.push([node.getStart(source), node.getEnd()]);
@@ -170,6 +217,10 @@ function tokenRanges(path, text) {
   return ranges;
 }
 
+/**
+ * @param {string} text
+ * @param {[number, number][]} ranges
+ */
 function blankRanges(text, ranges) {
   let out = text;
   for (const [start, end] of ranges)
@@ -177,12 +228,20 @@ function blankRanges(text, ranges) {
   return out;
 }
 
+/**
+ * @param {string} path
+ * @param {string} text
+ */
 function withoutComments(path, text) {
   let out = text;
   for (const comment of commentsOf(path, text)) out = out.replace(comment, comment.replace(/[^\n]/g, " "));
   return out;
 }
 
+/**
+ * @param {string} path
+ * @param {string} text
+ */
 function designLeaks(path, text) {
   const ext = extOf(path);
   const code = blankRanges(withoutComments(path, text), tokenRanges(path, text));
@@ -199,6 +258,10 @@ function designLeaks(path, text) {
   return leaks;
 }
 
+/**
+ * @param {string[]} files
+ * @returns {Counts}
+ */
 function countDesign(files) {
   const counts = new Map();
   for (const path of files.filter((p) => matches(p, config.designExts) && config.designInclude.test(p))) {
@@ -208,6 +271,10 @@ function countDesign(files) {
   return counts;
 }
 
+/**
+ * @param {string[]} files
+ * @returns {Counts}
+ */
 function countSizes(files) {
   const counts = new Map();
   for (const path of files.filter((p) => matches(p, config.sizeExts))) {
@@ -218,30 +285,41 @@ function countSizes(files) {
   return counts;
 }
 
+/** @param {string} name */
 function baselinePath(name) {
   return join(BASELINE_DIR, `${name}.txt`);
 }
 
+/**
+ * @param {string} text
+ * @returns {Counts}
+ */
 function parseBaseline(text) {
   const map = new Map();
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
-    const [path, count] = line.split("\t");
+    const [path = "", count] = line.split("\t");
     map.set(path, Number(count));
   }
   return map;
 }
 
+/** @param {string} name */
 function readBaseline(name) {
   const file = baselinePath(name);
   return existsSync(file) ? parseBaseline(readFileSync(file, "utf8")) : new Map();
 }
 
+/**
+ * @param {string} name
+ * @param {Counts} counts
+ */
 function writeBaseline(name, counts) {
   const lines = [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, n]) => `${path}\t${n}`);
   writeFileSync(baselinePath(name), lines.length === 0 ? "" : `${lines.join("\n")}\n`);
 }
 
+/** @type {Record<RatchetName, { count: (files: string[]) => Counts, what: string, exact?: boolean }>} */
 const RATCHETS = {
   comments: { count: countComments, what: "code comments (decisions belong in docs)" },
   suppressions: { count: countSuppressions, what: "lint suppressions" },
@@ -249,6 +327,12 @@ const RATCHETS = {
   size: { count: countSizes, what: "lines", exact: true },
 };
 
+/**
+ * @param {RatchetName} name
+ * @param {string[]} files
+ * @param {boolean} write
+ * @returns {string[]}
+ */
 function checkRatchet(name, files, write) {
   const { count, what, exact } = RATCHETS[name];
   const current = count(files);
@@ -259,6 +343,7 @@ function checkRatchet(name, files, write) {
     return [];
   }
   const baseline = readBaseline(name);
+  /** @type {string[]} */
   const errors = [];
   for (const [path, n] of tracked) {
     const allowed = baseline.get(path);
@@ -304,8 +389,10 @@ function mergeBase() {
 function checkShrinkOnly() {
   const base = mergeBase();
   if (base === undefined) return [`baselines: cannot find the merge base with ${config.baseRef}; fetch it first`];
+  /** @type {string[]} */
   const errors = [];
   for (const name of Object.keys(RATCHETS)) {
+    /** @type {Counts} */
     let before;
     try {
       before = parseBaseline(git("show", `${base}:scripts/baselines/${name}.txt`));
@@ -323,6 +410,7 @@ function checkShrinkOnly() {
 
 function checkTools() {
   const pkg = JSON.parse(read("package.json"));
+  /** @type {string[]} */
   const errors = [];
   for (const name of config.pinnedTools) {
     const wanted = pkg.devDependencies?.[name] ?? pkg.dependencies?.[name];
@@ -347,6 +435,12 @@ function checkEditorconfig() {
   return [];
 }
 
+/**
+ * @param {string} name
+ * @returns {name is RatchetName}
+ */
+const isRatchet = (name) => Object.hasOwn(RATCHETS, name);
+
 const ALL = ["comments", "suppressions", "design", "size", "baselines", "tools", "editorconfig"];
 
 function main() {
@@ -362,9 +456,10 @@ function main() {
     process.exit(2);
   }
   const files = trackedFiles();
+  /** @type {string[]} */
   const errors = [];
   for (const name of selected) {
-    if (name in RATCHETS) errors.push(...checkRatchet(name, files, write));
+    if (isRatchet(name)) errors.push(...checkRatchet(name, files, write));
     else if (write) continue;
     else if (name === "baselines") errors.push(...checkShrinkOnly());
     else if (name === "tools") errors.push(...checkTools());

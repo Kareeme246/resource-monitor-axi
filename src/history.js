@@ -10,6 +10,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { bestEffort } from "./best-effort.js";
 
+/** @import { HistoryRecord, HostState, Sample } from "./types.js" */
+
 export const HISTORY_MS = 24 * 3600 * 1000;
 /** Files and memory are trimmed once this much has expired, not on every sample. */
 const TRIM_SLACK_MS = 3600 * 1000;
@@ -18,6 +20,7 @@ function historyDir(env = process.env) {
   return join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "resource-monitor-axi");
 }
 
+/** @param {string} host */
 export function historyPath(host, env = process.env) {
   return join(historyDir(env), `${encodeURIComponent(host)}.jsonl`);
 }
@@ -25,8 +28,13 @@ export function historyPath(host, env = process.env) {
 /** This machine's history file; the underscore keeps it clear of any ssh alias in practice. */
 export const LOCAL_ID = "_local";
 
-/** The chart values of one sample. CPU is the raw reading, not the smoothed title number. */
+/**
+ * The chart values of one sample. CPU is the raw reading, not the smoothed title number.
+ * @param {Sample} sample
+ * @param {number} t
+ */
 export function recordOf(sample, t) {
+  /** @type {HistoryRecord} */
   const rec = { t };
   const cpu = sample.cpuNowPct ?? sample.cpuPct;
   if (cpu !== undefined) rec.cpu = cpu;
@@ -36,6 +44,10 @@ export function recordOf(sample, t) {
   return rec;
 }
 
+/**
+ * @param {string} path
+ * @param {HistoryRecord[]} records
+ */
 function writeAll(path, records) {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
@@ -43,7 +55,11 @@ function writeAll(path, records) {
   renameSync(tmp, path);
 }
 
-/** Read one host's records, oldest first, and rewrite the file if any have expired. */
+/**
+ * Read one host's records, oldest first, and rewrite the file if any have expired.
+ * @param {string} path
+ * @returns {HistoryRecord[]}
+ */
 export function loadHistory(path, now = Date.now()) {
   let text;
   try {
@@ -52,6 +68,7 @@ export function loadHistory(path, now = Date.now()) {
     return [];
   }
   const cutoff = now - HISTORY_MS;
+  /** @type {HistoryRecord[]} */
   const records = [];
   let dropped = false;
   for (const line of text.split("\n")) {
@@ -73,20 +90,25 @@ export function loadHistory(path, now = Date.now()) {
   return records;
 }
 
-/** Add one record to memory and disk, trimming both once enough has expired. */
+/**
+ * Add one record to memory and disk, trimming both once enough has expired.
+ * @param {Pick<HostState, "points" | "historyPath">} state
+ * @param {HistoryRecord} rec
+ */
 export function addRecord(state, rec) {
-  state.points ??= [];
-  const points = state.points;
+  let points = state.points ?? [];
   points.push(rec);
-  const expired = points[0].t < rec.t - HISTORY_MS - TRIM_SLACK_MS;
+  const oldest = points[0]?.t ?? rec.t;
+  const expired = oldest < rec.t - HISTORY_MS - TRIM_SLACK_MS;
   if (expired) {
     const cutoff = rec.t - HISTORY_MS;
-    state.points = points.filter((p) => p.t >= cutoff);
+    points = points.filter((p) => p.t >= cutoff);
   }
+  state.points = points;
   if (!state.historyPath) return;
   const path = state.historyPath;
   bestEffort(() => {
-    if (expired) writeAll(path, state.points);
+    if (expired) writeAll(path, points);
     else {
       mkdirSync(dirname(path), { recursive: true });
       appendFileSync(path, `${JSON.stringify(rec)}\n`);
